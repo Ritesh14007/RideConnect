@@ -1,5 +1,6 @@
 package com.rideconnect.app.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
@@ -44,6 +45,33 @@ class ChatViewModel : ViewModel() {
         
         viewModelScope.launch {
             repository.sendMessage(rideId, message)
+        }
+    }
+
+    fun sendVoiceMessage(audioUri: Uri, profile: UserProfile?) {
+        val rideId = currentRideId ?: return
+        val currentUser = auth.currentUser ?: return
+
+        val messageId = repository.generateChatMessageId(rideId) ?: return
+        val senderName = profile?.displayName ?: "Rider"
+        val profilePictureUrl = profile?.profilePictureUrl ?: ""
+
+        viewModelScope.launch {
+            try {
+                val audioUrl = repository.uploadVoiceMessage(rideId, messageId, audioUri)
+                val message = ChatMessage(
+                    id = messageId,
+                    senderUid = currentUser.uid,
+                    senderName = senderName,
+                    text = "Voice message",
+                    profilePictureUrl = profilePictureUrl,
+                    messageType = "audio",
+                    audioUrl = audioUrl
+                )
+                repository.saveChatMessage(rideId, message)
+            } catch (ignored: Exception) {
+                // Silently ignore record upload errors for now, or add a retry/Toast in UI later
+            }
         }
     }
 }

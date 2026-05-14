@@ -174,11 +174,11 @@ private suspend fun fetchRoutePolyline(
 ): List<LatLng> = withContext(Dispatchers.IO) {
     try {
         val waypointsParam = if (waypoints.isNotEmpty()) {
-            "&waypoints=optimize:true|via:" + waypoints.joinToString("|via:") { 
-                String.format(java.util.Locale.US, "%.6f,%.6f", it.lat, it.lng) 
+            "&waypoints=" + waypoints.joinToString("|") {
+                String.format(java.util.Locale.US, "%.6f,%.6f", it.lat, it.lng)
             }
         } else ""
-        
+
         val originStr = String.format(java.util.Locale.US, "%.6f,%.6f", origin.latitude, origin.longitude)
         val destStr = String.format(java.util.Locale.US, "%.6f,%.6f", destLat, destLng)
         
@@ -280,10 +280,10 @@ fun MapScreen(
         val loc = currentLocation
         if (loc != null && destLat != 0.0 && destLng != 0.0) {
             // Only re-fetch if we've moved more than 50 meters or if we don't have a route yet
-            val distMoved = lastRouteFetchLocation?.let { 
+            val distMoved = lastRouteFetchLocation?.let {
                 calculateDistance(it, loc) * 1000f // to meters
             } ?: 100f
-            
+
             if (routePoints.isEmpty() || distMoved > 50f) {
                 routePoints = fetchRoutePolyline(loc, destLat, destLng, waypoints, apiKey)
                 lastRouteFetchLocation = loc

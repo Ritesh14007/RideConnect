@@ -1,5 +1,14 @@
 package com.rideconnect.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,9 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.rideconnect.app.models.ChatMessage
 import com.rideconnect.app.ui.theme.BrightNeonGreen
@@ -29,7 +40,7 @@ import com.rideconnect.app.ui.theme.DarkBackground
 import com.rideconnect.app.viewmodel.ChatViewModel
 import com.rideconnect.app.viewmodel.ProfileViewModel
 import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,9 +53,52 @@ fun ChatScreen(
     val messages by chatViewModel.messages.collectAsState()
     val profile by profileViewModel.userProfile.collectAsState()
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+    val context = LocalContext.current
+    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+        if (!isGranted) {
+            Toast.makeText(context, "Audio permission is required to send voice messages", Toast.LENGTH_SHORT).show()
+        }
+    }
     var messageText by remember { mutableStateOf("") }
+    var isRecording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var currentRecordingFile by remember { mutableStateOf<File?>(null) }
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
+
+    fun startRecording() {
+        try {
+            val audioFile = File(context.cacheDir, "ride_voice_${System.currentTimeMillis()}.m4a")
+            MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(audioFile.absolutePath)
+                prepare()
+                start()
+            }.also { recorder = it }
+            currentRecordingFile = audioFile
+            isRecording = true
+        } catch (e: Exception) {
+            Toast.makeText(context, "Unable to start recording", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun stopRecording() {
+        try {
+            recorder?.apply {
+                stop()
+                release()
+            }
+        } catch (_: Exception) {
+        }
+        recorder = null
+        isRecording = false
+
+        currentRecordingFile?.takeIf { it.exists() }?.let { file ->
+            chatViewModel.sendVoiceMessage(Uri.fromFile(file), profile)
+        }
+        currentRecordingFile = null
+    }
 
     LaunchedEffect(rideId) {
         chatViewModel.setRideId(rideId)
@@ -131,41 +185,77 @@ fun ChatScreen(
             color = Color(0xFF131313),
             tonalElevation = 8.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .imePadding(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = messageText,
-                    onValueChange = { messageText = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Type a message...", color = Color.Gray) },
-                    colors = TextFieldDefaults.outlinedTextFieldColors(
-                        focusedBorderColor = BrightNeonGreen,
-                        unfocusedBorderColor = Color.DarkGray,
-                        containerColor = Color.Black,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    maxLines = 4
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                IconButton(
-                    onClick = {
-                        if (messageText.isNotBlank()) {
-                            chatViewModel.sendMessage(messageText, profile)
-                            messageText = ""
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(BrightNeonGreen)
+            Column(modifier = Modifier.padding(16.dp)) {
+                if (isRecording) {
+                    Text(
+                        "Recording voice note... tap mic again to stop",
+                        color = Color.Red,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier.imePadding(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Send, contentDescription = "Send", tint = Color.Black)
+                    IconButton(
+                        onClick = {
+                            if (isRecording) {
+                                stopRecording()
+                            } else {
+                                if (ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    startRecording()
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (isRecording) Color.Red else Color(0xFF222222))
+                    ) {
+                        Icon(
+                            imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = if (isRecording) "Stop recording" else "Record voice",
+                            tint = if (isRecording) Color.White else BrightNeonGreen
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    OutlinedTextField(
+                        value = messageText,
+                        onValueChange = { messageText = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Type a message...", color = Color.Gray) },
+                        colors = TextFieldDefaults.outlinedTextFieldColors(
+                            focusedBorderColor = BrightNeonGreen,
+                            unfocusedBorderColor = Color.DarkGray,
+                            containerColor = Color.Black,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(24.dp),
+                        maxLines = 4
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    IconButton(
+                        onClick = {
+                            if (messageText.isNotBlank()) {
+                                chatViewModel.sendMessage(messageText, profile)
+                                messageText = ""
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(BrightNeonGreen)
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = "Send", tint = Color.Black)
+                    }
                 }
             }
         }
@@ -216,11 +306,19 @@ fun ChatBubble(message: ChatMessage, isMe: Boolean) {
                     .background(if (isMe) BrightNeonGreen else Color(0xFF1E1E1E))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = message.text,
-                    color = if (isMe) Color.Black else Color.White,
-                    fontSize = 14.sp
-                )
+                if (message.messageType == "audio" && message.audioUrl.isNotBlank()) {
+                    AudioMessagePlayer(
+                        audioUrl = message.audioUrl,
+                        isMe = isMe,
+                        caption = message.text
+                    )
+                } else {
+                    Text(
+                        text = message.text,
+                        color = if (isMe) Color.Black else Color.White,
+                        fontSize = 14.sp
+                    )
+                }
             }
         }
     }
@@ -236,5 +334,68 @@ fun QuickMessageButton(text: String, onClick: () -> Unit) {
         modifier = Modifier.height(32.dp)
     ) {
         Text(text, color = BrightNeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun AudioMessagePlayer(audioUrl: String, isMe: Boolean, caption: String = "") {
+    var isPlaying by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val mediaPlayer = remember { MediaPlayer() }
+
+    DisposableEffect(audioUrl) {
+        onDispose {
+            mediaPlayer.release()
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = {
+            if (isPlaying) {
+                if (mediaPlayer.isPlaying) {
+                    mediaPlayer.pause()
+                }
+                isPlaying = false
+            } else {
+                try {
+                    mediaPlayer.reset()
+                    mediaPlayer.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    mediaPlayer.setDataSource(audioUrl)
+                    mediaPlayer.setOnPreparedListener {
+                        it.start()
+                        isPlaying = true
+                    }
+                    mediaPlayer.setOnCompletionListener {
+                        isPlaying = false
+                    }
+                    mediaPlayer.prepareAsync()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Unable to play audio", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = if (isMe) Color.Black else Color.White
+            )
+        }
+        Column {
+            Text(
+                text = if (caption.isNotBlank()) caption else "Voice message",
+                color = if (isMe) Color.Black else Color.White,
+                fontSize = 14.sp
+            )
+            Text(
+                text = if (isPlaying) "Playing..." else "Tap to play",
+                color = Color.Gray,
+                fontSize = 10.sp
+            )
+        }
     }
 }

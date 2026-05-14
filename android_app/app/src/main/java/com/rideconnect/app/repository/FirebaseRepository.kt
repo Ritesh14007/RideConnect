@@ -70,6 +70,20 @@ class FirebaseRepository {
         chatRef.setValue(message.copy(id = chatRef.key ?: "")).await()
     }
 
+    fun generateChatMessageId(rideId: String): String? {
+        return database.child("rides").child(rideId).child("chat").push().key
+    }
+
+    suspend fun uploadVoiceMessage(rideId: String, messageId: String, audioUri: Uri): String {
+        val fileRef = storage.child("rides").child(rideId).child("voice_messages").child("$messageId.m4a")
+        fileRef.putFile(audioUri).await()
+        return fileRef.downloadUrl.await().toString()
+    }
+
+    suspend fun saveChatMessage(rideId: String, message: ChatMessage) {
+        database.child("rides").child(rideId).child("chat").child(message.id).setValue(message).await()
+    }
+
     suspend fun uploadProfilePicture(uid: String, imageUri: Uri): String {
         val fileRef = storage.child("profile_pictures/$uid.jpg")
         fileRef.putFile(imageUri).await()
