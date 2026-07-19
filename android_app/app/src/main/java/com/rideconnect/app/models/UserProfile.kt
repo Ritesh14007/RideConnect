@@ -25,5 +25,7 @@ data class UserProfile(
     val dob: String = "",
     val location: String = "",
     val riderId: String = "",
-    val profilePictureUrl: String = ""
+    val profilePictureUrl: String = "",
+    val sharingLocation: Boolean = true,
+    val visibilityStatus: String = "EVERYONE" // "EVERYONE", "RIDE_ONLY", "NONE"
 )

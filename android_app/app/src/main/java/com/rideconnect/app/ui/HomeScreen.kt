@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,10 +22,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
-import com.rideconnect.app.ui.theme.ErrorRed
-import com.rideconnect.app.ui.theme.SurfaceColor
 import com.rideconnect.app.R
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
@@ -42,14 +40,9 @@ fun HomeScreen(
     onNavigateToMap: () -> Unit,
     onSos: () -> Unit
 ) {
-    val speed by rideViewModel.currentSpeedKmh.collectAsState()
-    val distance by rideViewModel.totalDistanceKm.collectAsState()
     val currentRideId by rideViewModel.currentRideId.collectAsState()
     val hasActiveRide = !currentRideId.isNullOrBlank()
     val pendingInvites by rideViewModel.pendingInvites.collectAsState()
-    
-    val formattedSpeed = String.format("%.1f", speed)
-    val formattedDistance = String.format("%.2f", distance)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -84,7 +77,7 @@ fun HomeScreen(
         val distLabel = if(isMetric) "KM" else "MI"
         val category = profile?.category ?: "AMATEUR"
     val activeRideLabel = currentRideId ?: "No active ride"
-        
+
         Text("WELCOME BACK,", color = Color.Gray, fontSize = 12.sp, letterSpacing = 1.sp)
         Text(displayName, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,18 +94,18 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .height(180.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF161616))
+                .background(SurfaceColor)
         ) {
             // Background Map Pattern Simulation
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1A1A)))
-            
+            Box(modifier = Modifier.fillMaxSize().background(SurfaceContainer))
+
             // Badge
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(16.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    .background(DarkBackground.copy(alpha = 0.72f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -142,7 +135,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF2A2A2A))
+                        .background(SurfaceRaised)
                         .padding(16.dp)
                 ) {
                     Column {
@@ -151,7 +144,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = { 
+                                onClick = {
                                     rideViewModel.acceptInvite(invite) { onNavigateToMap() }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = BrightNeonGreen),
@@ -191,7 +184,7 @@ fun HomeScreen(
                 tint = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.size(120.dp).align(Alignment.CenterEnd).offset(x = 20.dp, y = (-20).dp)
             )
-            
+
             Column {
                 Icon(Icons.Default.DirectionsBike, "Start Ride", tint = Color.White, modifier = Modifier.size(32.dp))
                 Spacer(modifier = Modifier.height(16.dp))
@@ -209,7 +202,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF1E1E1E))
+                    .background(SurfaceContainerHigh)
                     .clickable { onNavigateToJoin() }
                     .padding(20.dp)
             ) {
@@ -225,12 +218,12 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF1E1E1E))
+                    .background(SurfaceContainerHigh)
                     .clickable { onNavigateToMap() }
                     .padding(20.dp)
             ) {
                 Column {
-                    Icon(Icons.Default.Explore, "Map", tint = Color(0xFF67E8F9), modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Explore, "Map", tint = NeonBlue, modifier = Modifier.size(24.dp))
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("Riders Map", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(if (hasActiveRide) "Live telemetry of your active ride" else "Map becomes useful once a ride is active", color = Color.Gray, fontSize = 11.sp, lineHeight = 16.sp)
@@ -245,8 +238,8 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (hasActiveRide) Color(0xFF1E1515) else Color(0xFF141414))
-                .border(1.dp, if (hasActiveRide) Color(0xFF4A2525) else Color(0xFF2A2A2A), RoundedCornerShape(16.dp))
+                .background(if (hasActiveRide) ErrorSurface else SurfaceContainerHigh)
+                .border(1.dp, if (hasActiveRide) ErrorRed.copy(alpha = 0.45f) else SurfaceRaised, RoundedCornerShape(16.dp))
                 .clickable(enabled = hasActiveRide) { onSos() }
                 .padding(20.dp)
         ) {
@@ -278,19 +271,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // BOTTOM STATS SCROLL ROW
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatCard("ELEV GAIN", "0.0", "M")
-            StatCard("CURRENT PACE", formattedSpeed, "KM/H")
-            StatCard("DISTANCE", formattedDistance, "KM")
-        }
-        
-        Spacer(modifier = Modifier.height(48.dp))
+        Spacer(modifier = Modifier.height(32.dp))
     }
 }
 
@@ -300,7 +281,7 @@ fun StatCard(title: String, value: String, unit: String) {
         modifier = Modifier
             .width(110.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF161616))
+            .background(SurfaceColor)
             .padding(16.dp)
     ) {
         Column {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RideConnect" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#111215</item>
+        <item name="android:statusBarColor">#111215</item>
+        <item name="android:windowSplashScreenBackground">#111215</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_nobg</item>
+    </style>
+</resources>

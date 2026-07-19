@@ -1,8 +1,11 @@
 package com.rideconnect.app.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -29,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -52,32 +56,32 @@ import java.util.concurrent.TimeUnit
 
 // Distinct colors per rider slot
 private val riderPalette = listOf(
-    Color(0xFF7C4DFF), // purple
-    Color(0xFF00BCD4), // teal
-    Color(0xFFFF6D00), // orange
-    Color(0xFFE91E63), // pink
-    Color(0xFF43A047), // green
-    Color(0xFFFDD835)  // yellow
+    AccentOrange,
+    AccentOrangeLight,
+    AccentOrangeDark,
+    ErrorRed,
+    WarningAmber,
+    TextOnSurfaceVariant
 )
 
-// Day Mode Style (Standard with neon accents)
+// Day Mode Style
 private val DayMapStyle = "[" +
     "  { \"featureType\": \"water\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#c9c9c9\" } ] }," +
     "  { \"featureType\": \"landscape\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#f5f5f5\" } ] }" +
     "]"
 
-// Night Mode Style (Pure black/neon)
+// Night Mode Style
 private val NightMapStyle = "[" +
-    "  { \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#000000\" } ] }," +
-    "  { \"elementType\": \"labels.text.stroke\", \"stylers\": [ { \"color\": \"#000000\" } ] }," +
-    "  { \"elementType\": \"labels.text.fill\", \"stylers\": [ { \"color\": \"#39FF14\" }, { \"weight\": 0.1 } ] }," +
-    "  { \"featureType\": \"road\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#1A1A1A\" } ] }," +
-    "  { \"featureType\": \"road.highway\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#222222\" } ] }," +
-    "  { \"featureType\": \"water\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#000814\" } ] }" +
+    "  { \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#111215\" } ] }," +
+    "  { \"elementType\": \"labels.text.stroke\", \"stylers\": [ { \"color\": \"#111215\" } ] }," +
+    "  { \"elementType\": \"labels.text.fill\", \"stylers\": [ { \"color\": \"#FF7A3D\" }, { \"weight\": 0.1 } ] }," +
+    "  { \"featureType\": \"road\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#222329\" } ] }," +
+    "  { \"featureType\": \"road.highway\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#292A30\" } ] }," +
+    "  { \"featureType\": \"water\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#0D1117\" } ] }" +
     "]"
 
 private fun initials(name: String): String {
-    val parts = name.trim().split(" ")
+    val parts = name.trim().split(" ").filter { it.isNotEmpty() }
     return if (parts.size >= 2) "${parts[0].first()}${parts[1].first()}".uppercase()
     else name.take(2).uppercase()
 }
@@ -96,16 +100,16 @@ private fun riderStatus(rider: Rider): String {
 
 private fun statusColor(status: String) = when (status) {
     "MOVING"  -> BrightNeonGreen
-    "STOPPED" -> Color(0xFFFDD835)
-    "SOS"     -> Color(0xFFFF3B30)
-    else      -> Color(0xFF555555)
+    "STOPPED" -> WarningAmber
+    "SOS"     -> ErrorRed
+    else      -> TextMuted
 }
 
 private fun statusBg(status: String) = when (status) {
-    "MOVING"  -> Color(0xFF0D2B14)
-    "STOPPED" -> Color(0xFF2B2700)
-    "SOS"     -> Color(0xFF2B0A08)
-    else      -> Color(0xFF1A1A1A)
+    "MOVING"  -> SuccessSurface
+    "STOPPED" -> WarningAmber.copy(alpha = 0.18f)
+    "SOS"     -> ErrorSurface
+    else      -> SurfaceContainer
 }
 
 private fun launchDialer(context: Context, rider: Rider) {
@@ -146,21 +150,84 @@ private fun createMarkerIcon(color: Color, isSos: Boolean): BitmapDescriptor {
     val size = if (isSos) 80 else 60
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    
+
     val paint = Paint().apply {
         this.color = color.toArgb()
         style = Paint.Style.FILL
         isAntiAlias = true
     }
     canvas.drawCircle(size / 2f, size / 2f, size / 4f, paint)
-    
+
     paint.apply {
         this.color = android.graphics.Color.WHITE
         style = Paint.Style.STROKE
         strokeWidth = if (isSos) 6f else 4f
     }
     canvas.drawCircle(size / 2f, size / 2f, size / 4f, paint)
-    
+
+    return BitmapDescriptorFactory.fromBitmap(bitmap)
+}
+
+private fun createBikeMarkerIcon(context: Context, color: Color, isSos: Boolean): BitmapDescriptor {
+    val density = context.resources.displayMetrics.density
+    val markerWidth = ((if (isSos) 58 else 48) * density).toInt()
+    val markerHeight = ((if (isSos) 78 else 64) * density).toInt()
+    val bitmap = Bitmap.createBitmap(markerWidth, markerHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        this.color = color.copy(alpha = if (isSos) 0.34f else 0.22f).toArgb()
+    }
+
+    canvas.drawOval(
+        RectF(
+            markerWidth * 0.12f,
+            markerHeight * 0.18f,
+            markerWidth * 0.88f,
+            markerHeight * 0.86f
+        ),
+        paint
+    )
+
+    if (isSos) {
+        paint.apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f * density
+            this.color = ErrorRed.toArgb()
+        }
+        canvas.drawOval(
+            RectF(
+                markerWidth * 0.08f,
+                markerHeight * 0.14f,
+                markerWidth * 0.92f,
+                markerHeight * 0.90f
+            ),
+            paint
+        )
+    }
+
+    val vehicle = BitmapFactory.decodeResource(context.resources, R.drawable.map_vehicle_marker)
+        ?: return createMarkerIcon(color, isSos)
+    val maxVehicleHeight = (markerHeight * 0.94f).toInt()
+    val maxVehicleWidth = (markerWidth * 0.78f).toInt()
+    val vehicleScale = minOf(
+        maxVehicleWidth / vehicle.width.toFloat(),
+        maxVehicleHeight / vehicle.height.toFloat()
+    )
+    val vehicleWidth = (vehicle.width * vehicleScale).toInt()
+    val vehicleHeight = (vehicle.height * vehicleScale).toInt()
+    val left = (markerWidth - vehicleWidth) / 2
+    val top = (markerHeight - vehicleHeight) / 2
+    canvas.drawBitmap(
+        vehicle,
+        null,
+        Rect(left, top, left + vehicleWidth, top + vehicleHeight),
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    )
+    if (!vehicle.isRecycled) {
+        vehicle.recycle()
+    }
+
     return BitmapDescriptorFactory.fromBitmap(bitmap)
 }
 
@@ -181,7 +248,7 @@ private suspend fun fetchRoutePolyline(
 
         val originStr = String.format(java.util.Locale.US, "%.6f,%.6f", origin.latitude, origin.longitude)
         val destStr = String.format(java.util.Locale.US, "%.6f,%.6f", destLat, destLng)
-        
+
         val urlString = "https://maps.googleapis.com/maps/api/directions/json?" +
                 "origin=$originStr" +
                 "&destination=$destStr" +
@@ -189,26 +256,26 @@ private suspend fun fetchRoutePolyline(
                 "&mode=driving" +
                 "&avoid=ferries" +
                 "&key=$apiKey"
-        
+
         val response = URL(urlString).readText()
         val json = JSONObject(response)
-        
+
         if (json.getString("status") != "OK") {
             return@withContext emptyList()
         }
-        
+
         val routes = json.getJSONArray("routes")
         if (routes.length() == 0) return@withContext emptyList()
-        
+
         val points = routes.getJSONObject(0)
             .getJSONObject("overview_polyline")
             .getString("points")
-        
+
         val decoded = decodePolyline(points)
-        
+
         // Only return if we have at least 2 points to avoid weird single-point lines
         if (decoded.size < 2) return@withContext emptyList()
-        
+
         return@withContext decoded
     } catch (e: Exception) {
         emptyList()
@@ -258,16 +325,15 @@ fun MapScreen(
     val rideInviteLabels by viewModel.rideInviteLabels.collectAsState()
     val currentRideId  by viewModel.currentRideId.collectAsState()
     val waypoints      by viewModel.currentWaypoints.collectAsState()
-    val destination    by viewModel.rideDestination.collectAsState()
     val currentLocation by viewModel.currentLocation.collectAsState()
-    val rideDurationMillis by viewModel.rideDurationMillis.collectAsState()
     val followMode     by viewModel.followMode.collectAsState()
     val isDayMode      by viewModel.isDayMode.collectAsState()
     val isOnline       by viewModel.isOnline.collectAsState()
     val destLat        by viewModel.destLat.collectAsState()
     val destLng        by viewModel.destLng.collectAsState()
     val distToDest     by viewModel.distanceToDestinationKm.collectAsState()
-    val timeToDest     by viewModel.timeToDestMinutes.collectAsState()
+    val trackingMode   by viewModel.trackingMode.collectAsState()
+    var showTrackingModeMenu by remember { mutableStateOf(false) }
     val context        = LocalContext.current
 
     // Route polyline state
@@ -317,7 +383,7 @@ fun MapScreen(
     var selectedRider by remember { mutableStateOf<Rider?>(null) }
 
     val scaffoldState = rememberBottomSheetScaffoldState()
-    
+
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
         sheetPeekHeight = 100.dp,
@@ -374,11 +440,18 @@ fun MapScreen(
                 val status = riderStatus(rider)
                 val color  = statusColor(status)
                 val isMe   = rider.id == viewModel.riderId
+                val markerIcon = remember(context, status, isMe, rider.isSos) {
+                    createBikeMarkerIcon(context, if (isMe) NeonBlue else color, rider.isSos)
+                }
+
                 Marker(
-                    state = rememberMarkerState(position = LatLng(rider.lat, rider.lng)),
+                    state = rememberMarkerState(key = rider.id, position = LatLng(rider.lat, rider.lng)),
                     title = if (isMe) "YOU" else rider.name,
                     snippet = status,
-                    icon  = createMarkerIcon(if (isMe) NeonBlue else color, rider.isSos),
+                    icon = markerIcon,
+                    rotation = rider.bearing.toFloat(),
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
                     onClick = {
                         selectedRider = rider
                         false
@@ -393,7 +466,7 @@ fun MapScreen(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.7f)),
+            colors = CardDefaults.cardColors(containerColor = DarkBackground.copy(alpha = 0.86f)),
             shape = RoundedCornerShape(16.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, BrightNeonGreen.copy(alpha = 0.3f))
         ) {
@@ -407,30 +480,40 @@ fun MapScreen(
                         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(BrightNeonGreen))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("ACTIVE", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                        currentRideId?.let { rideId ->
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "ID: $rideId",
+                                color = Color.LightGray,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        val clip = android.content.ClipData.newPlainText("Ride ID", rideId)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "Ride ID copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
+                    val distKm = distToDest
                     Text(
-                        if (timeToDest != null) {
-                            val h = timeToDest!! / 60
-                            val m = timeToDest!! % 60
-                            if (h > 0) "${h}h ${m}m left" else "${m}m left"
-                        } else {
-                            formatDuration(rideDurationMillis)
-                        },
+                        if (distKm != null) "%.1f KM".format(distKm) else "-- KM",
                         color = Color.White,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
                     )
                     Text(
-                        if (timeToDest != null) "TO DESTINATION" else "RIDE DURATION",
-                        color = BrightNeonGreen, 
-                        fontSize = 10.sp, 
-                        fontWeight = FontWeight.Black, 
+                        "KM REMAINING",
+                        color = BrightNeonGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
                         letterSpacing = 1.sp
                     )
-                    distToDest?.let {
-                        Text("%.1f km remaining".format(it), color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
 
                 // END RIDE BUTTON
@@ -439,9 +522,9 @@ fun MapScreen(
                     modifier = Modifier
                         .padding(horizontal = 8.dp)
                         .clip(CircleShape)
-                        .background(Color.Red.copy(alpha = 0.1f))
+                        .background(ErrorRed.copy(alpha = 0.12f))
                 ) {
-                    Icon(Icons.Default.Stop, contentDescription = "End Ride", tint = Color.Red, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Stop, contentDescription = "End Ride", tint = ErrorRed, modifier = Modifier.size(24.dp))
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
@@ -463,7 +546,7 @@ fun MapScreen(
                         Icon(
                             if (isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
                             contentDescription = null,
-                            tint = if (isOnline) NeonBlue else Color.Red,
+                            tint = if (isOnline) NeonBlue else ErrorRed,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -480,6 +563,50 @@ fun MapScreen(
                 .padding(end = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Box {
+                ActionButton(
+                    icon = when (trackingMode) {
+                        com.rideconnect.app.models.TrackingMode.HIGH_ACCURACY -> Icons.Default.Speed
+                        com.rideconnect.app.models.TrackingMode.BALANCED -> Icons.Default.ElectricBolt
+                        com.rideconnect.app.models.TrackingMode.BATTERY_SAVER -> Icons.Default.BatteryFull
+                    },
+                    color = when (trackingMode) {
+                        com.rideconnect.app.models.TrackingMode.HIGH_ACCURACY -> BrightNeonGreen
+                        com.rideconnect.app.models.TrackingMode.BALANCED -> NeonBlue
+                        com.rideconnect.app.models.TrackingMode.BATTERY_SAVER -> Color.Yellow
+                    }
+                ) {
+                    showTrackingModeMenu = true
+                }
+
+                DropdownMenu(
+                    expanded = showTrackingModeMenu,
+                    onDismissRequest = { showTrackingModeMenu = false },
+                    modifier = Modifier.background(SurfaceColor)
+                ) {
+                    com.rideconnect.app.models.TrackingMode.values().forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(mode.icon, fontSize = 16.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = mode.label,
+                                        color = if (trackingMode == mode) BrightNeonGreen else Color.White,
+                                        fontWeight = if (trackingMode == mode) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            },
+                            onClick = {
+                                viewModel.setTrackingMode(mode)
+                                showTrackingModeMenu = false
+                                Toast.makeText(context, "Tracking set to ${mode.label}", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                }
+            }
+
             ActionButton(Icons.Default.Chat, BrightNeonGreen) { currentRideId?.let(onNavigateToChat) }
             ActionButton(Icons.Default.Call, NeonBlue) {
                 val riderToCall = selectedRider?.takeIf { it.id != viewModel.riderId }
@@ -490,37 +617,16 @@ fun MapScreen(
                     else -> launchDialer(context, riderToCall)
                 }
             }
-            ActionButton(Icons.Default.Warning, Color.Red) { showSosConfirmation = true }
+            ActionButton(Icons.Default.Warning, ErrorRed) { showSosConfirmation = true }
         }
 
-        // ── FOLLOW MODE & QUICK ACTIONS ─────────────────────────────────
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 116.dp) // Above the 100dp peek height
-                .fillMaxWidth()
-        ) {
-            // Follow Mode Toggle
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.8f))
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FollowModeTab("Follow Me", followMode == FollowMode.FOLLOW_ME) { viewModel.setFollowMode(FollowMode.FOLLOW_ME) }
-                FollowModeTab("Follow Leader", followMode == FollowMode.FOLLOW_LEADER) { viewModel.setFollowMode(FollowMode.FOLLOW_LEADER) }
-            }
 
-
-        }
 
         // ── DIALOGS ───────────────────────────────────────────────────────
         if (showSosConfirmation) {
             AlertDialog(
                 onDismissRequest = { showSosConfirmation = false },
-                title = { Text("EMERGENCY SOS", color = Color.Red, fontWeight = FontWeight.Black) },
+                title = { Text("EMERGENCY SOS", color = ErrorRed, fontWeight = FontWeight.Black) },
                 text = { Text("This will send your live location and an emergency alert to all riders in the group. Proceed?") },
                 confirmButton = {
                     Button(
@@ -528,7 +634,7 @@ fun MapScreen(
                             viewModel.triggerSos()
                             showSosConfirmation = false
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
+                        colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
                     ) {
                         Text("SEND SOS", color = Color.White)
                     }
@@ -555,7 +661,7 @@ fun MapScreen(
                             viewModel.leaveRide()
                             showEndRideDialog = false
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
+                        colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
                     ) {
                         Text("END MISSION", color = Color.White)
                     }
@@ -589,7 +695,7 @@ fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, color: C
 fun FollowModeTab(text: String, isSelected: Boolean, onClick: () -> Unit) {
     val bgColor by animateColorAsState(if (isSelected) BrightNeonGreen else Color.Transparent)
     val textColor by animateColorAsState(if (isSelected) Color.Black else Color.Gray)
-    
+
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
@@ -619,13 +725,13 @@ fun RiderStatusPanel(
                 .width(40.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(Color(0xFF333333))
+                .background(SurfaceStroke)
                 .align(Alignment.CenterHorizontally)
         )
         Spacer(modifier = Modifier.height(20.dp))
         Text("RIDER STATUS", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
         Spacer(modifier = Modifier.height(16.dp))
-        
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(riders) { rider ->
                 RiderRow(rider, myLoc, rider.id == myId, onCall, onMessage)
@@ -642,7 +748,7 @@ fun RiderRow(rider: Rider, myLoc: LatLng?, isMe: Boolean, onCall: (Rider) -> Uni
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isMe) Color(0xFF1A1A1A) else Color(0xFF111111))
+            .background(if (isMe) SurfaceContainer else SurfaceColor)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

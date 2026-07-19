@@ -1,0 +1,94 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+
+    <!-- ── Rear Wheel ── -->
+    <path
+        android:fillColor="#FF263238"
+        android:pathData="M14,38 A10,10 0 1,0 14,58 A10,10 0 1,0 14,38 Z" />
+    <path
+        android:fillColor="#FF37474F"
+        android:pathData="M14,42 A6,6 0 1,0 14,54 A6,6 0 1,0 14,42 Z" />
+    <path
+        android:fillColor="#FF546E7A"
+        android:pathData="M14,46 A2,2 0 1,0 14,50 A2,2 0 1,0 14,46 Z" />
+
+    <!-- ── Front Wheel ── -->
+    <path
+        android:fillColor="#FF263238"
+        android:pathData="M50,38 A10,10 0 1,0 50,58 A10,10 0 1,0 50,38 Z" />
+    <path
+        android:fillColor="#FF37474F"
+        android:pathData="M50,42 A6,6 0 1,0 50,54 A6,6 0 1,0 50,42 Z" />
+    <path
+        android:fillColor="#FF546E7A"
+        android:pathData="M50,46 A2,2 0 1,0 50,50 A2,2 0 1,0 50,46 Z" />
+
+    <!-- ── Exhaust pipe ── -->
+    <path
+        android:fillColor="#FF78909C"
+        android:pathData="M14,50 Q22,52 30,51 L30,53 Q22,54 14,52 Z" />
+
+    <!-- ── Swing arm ── -->
+    <path
+        android:fillColor="#FF455A64"
+        android:pathData="M14,48 L38,44 L38,46 L14,50 Z" />
+
+    <!-- ── Main fairing / body ── -->
+    <path
+        android:fillColor="#FF4CAF50"
+        android:pathData="M18,44 L22,28 L38,24 L48,28 L50,44 L42,46 L22,46 Z" />
+
+    <!-- ── Fuel tank highlight ── -->
+    <path
+        android:fillColor="#FF66BB6A"
+        android:pathData="M22,28 L38,24 L44,30 L26,34 Z" />
+
+    <!-- ── Tail fairing ── -->
+    <path
+        android:fillColor="#FF388E3C"
+        android:pathData="M38,24 L48,28 L46,36 L38,34 Z" />
+
+    <!-- ── Belly pan ── -->
+    <path
+        android:fillColor="#FF2E7D32"
+        android:pathData="M22,46 L42,46 L44,50 L18,50 Z" />
+
+    <!-- ── Front fork ── -->
+    <path
+        android:fillColor="#FF78909C"
+        android:pathData="M48,28 L52,44 L50,44 L46,29 Z" />
+
+    <!-- ── Headlight outer ── -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,26 A3,3 0 1,0 48,32 A3,3 0 1,0 48,26 Z" />
+    <!-- ── Headlight inner glow ── -->
+    <path
+        android:fillColor="#FFFFEE58"
+        android:pathData="M50,28 A1.5,1.5 0 1,0 50,31 A1.5,1.5 0 1,0 50,28 Z" />
+
+    <!-- ── Handlebar ── -->
+    <path
+        android:fillColor="#FF263238"
+        android:pathData="M44,24 L52,22 L52,24 L44,26 Z" />
+
+    <!-- ── Tail light ── -->
+    <path
+        android:fillColor="#FFEF5350"
+        android:pathData="M18,30 A2,2 0 1,0 18,34 A2,2 0 1,0 18,30 Z" />
+
+    <!-- ── Engine block ── -->
+    <path
+        android:fillColor="#FF37474F"
+        android:pathData="M26,36 L38,34 L40,42 L24,44 Z" />
+
+    <!-- ── Windscreen ── -->
+    <path
+        android:fillColor="#FF80CBC4"
+        android:fillAlpha="0.7"
+        android:pathData="M44,20 L48,26 L44,26 L42,22 Z" />
+
+</vector>

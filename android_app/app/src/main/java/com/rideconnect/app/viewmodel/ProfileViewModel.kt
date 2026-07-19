@@ -71,4 +71,19 @@ class ProfileViewModel : ViewModel() {
     fun updateDisplayName(name: String) {
         _userProfile.value?.let { updateProfile(it.copy(displayName = name)) }
     }
+
+    fun toggleSharingLocation(enabled: Boolean) {
+        _userProfile.value?.let { updateProfile(it.copy(sharingLocation = enabled)) }
+    }
+
+    fun updateVisibilityStatus(status: String) {
+        _userProfile.value?.let { updateProfile(it.copy(visibilityStatus = status)) }
+    }
+
+    fun deleteRideHistory() {
+        val currentUser = auth.currentUser
+        if (currentUser != null) {
+            repository.deleteRideHistory(currentUser.uid)
+        }
+    }
 }

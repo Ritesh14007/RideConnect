@@ -1,9 +1,11 @@
 package com.rideconnect.app.repository
 
+import android.net.Uri
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
+import com.google.firebase.storage.FirebaseStorage
 import com.rideconnect.app.models.Rider
 import com.rideconnect.app.models.RideMeta
 import com.rideconnect.app.models.UserProfile
@@ -12,13 +14,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
-import com.google.firebase.storage.FirebaseStorage
-import android.net.Uri
-
 import com.rideconnect.app.models.ChatMessage
 import com.rideconnect.app.models.PendingRideInvite
 
 import com.rideconnect.app.models.RideRecord
+import com.rideconnect.app.models.Waypoint
 
 class FirebaseRepository {
     private val database = FirebaseDatabase.getInstance("https://rideconnect-90e39-default-rtdb.firebaseio.com/").reference
@@ -29,7 +29,7 @@ class FirebaseRepository {
         
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                val records = snapshot.children.mapNotNull { it.getValue(RideRecord::class.java) }
+                val records = snapshot.children.mapNotNull { it.toRideRecord() }
                     .sortedByDescending { it.date }
                 trySend(records)
             }
@@ -45,6 +45,10 @@ class FirebaseRepository {
     suspend fun saveRideRecord(uid: String, record: RideRecord) {
         val recordRef = database.child("users").child(uid).child("history").push()
         recordRef.setValue(record.copy(id = recordRef.key ?: "")).await()
+    }
+
+    fun deleteRideHistory(uid: String) {
+        database.child("users").child(uid).child("history").removeValue()
     }
 
     fun observeChatMessages(rideId: String): Flow<List<ChatMessage>> = callbackFlow {
@@ -70,16 +74,6 @@ class FirebaseRepository {
         chatRef.setValue(message.copy(id = chatRef.key ?: "")).await()
     }
 
-    fun generateChatMessageId(rideId: String): String? {
-        return database.child("rides").child(rideId).child("chat").push().key
-    }
-
-    suspend fun uploadVoiceMessage(rideId: String, messageId: String, audioUri: Uri): String {
-        val fileRef = storage.child("rides").child(rideId).child("voice_messages").child("$messageId.m4a")
-        fileRef.putFile(audioUri).await()
-        return fileRef.downloadUrl.await().toString()
-    }
-
     suspend fun saveChatMessage(rideId: String, message: ChatMessage) {
         database.child("rides").child(rideId).child("chat").child(message.id).setValue(message).await()
     }
@@ -98,7 +92,7 @@ class FirebaseRepository {
         
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                val riders = snapshot.children.mapNotNull { it.getValue(Rider::class.java) }
+                val riders = snapshot.children.mapNotNull { it.toRider() }
                 trySend(riders)
             }
             override fun onCancelled(error: DatabaseError) {
@@ -136,7 +130,8 @@ class FirebaseRepository {
             .filter { it.isNotBlank() }
             .distinct()
             .forEach { uid ->
-                val profile = database.child("users").child(uid).get().await().getValue(UserProfile::class.java)
+                val userSnapshot = database.child("users").child(uid).get().await()
+                val profile = userSnapshot.toUserProfile()
                 val label = when {
                     !profile?.displayName.isNullOrBlank() && profile!!.displayName != "Rider" -> profile.displayName
                     !profile?.email.isNullOrBlank() -> profile!!.email
@@ -271,7 +266,8 @@ class FirebaseRepository {
         isSos: Boolean = false,
         displayName: String = "Rider",
         phoneNumber: String = "",
-        speedKmh: Float = 0f
+        speedKmh: Double = 0.0,
+        bearing: Double = 0.0
     ) {
         val riderRef = database.child("rides").child(rideId).child("riders").child(riderId)
         val update = mapOf(
@@ -282,6 +278,7 @@ class FirebaseRepository {
             "lng" to lng,
             "isSos" to isSos,
             "speedKmh" to speedKmh,
+            "bearing" to bearing,
             "lastUpdated" to System.currentTimeMillis()
         )
         riderRef.updateChildren(update).await()
@@ -298,7 +295,7 @@ class FirebaseRepository {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (snapshot.exists()) {
-                    val profile = snapshot.getValue(UserProfile::class.java)
+                    val profile = snapshot.toUserProfile()
                     val normalizedEmail = email?.trim()?.lowercase().orEmpty()
                     if (profile != null && normalizedEmail.isNotBlank() && profile.email != normalizedEmail) {
                         val syncedProfile = profile.copy(email = normalizedEmail)
@@ -340,7 +337,7 @@ class FirebaseRepository {
         
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(snapshot.getValue(RideMeta::class.java))
+                trySend(snapshot.toRideMeta())
             }
             override fun onCancelled(error: DatabaseError) {
                 close(error.toException())
@@ -362,4 +359,114 @@ sealed class JoinRideCheck {
     object NotInvited : JoinRideCheck()
     object Invited : JoinRideCheck()
     object AlreadyMember : JoinRideCheck()
+}
+
+private fun DataSnapshot.asDouble(childName: String, defaultValue: Double = 0.0): Double {
+    val value = child(childName).value ?: return defaultValue
+    return when (value) {
+        is Number -> value.toDouble()
+        is String -> value.toDoubleOrNull() ?: defaultValue
+        else -> defaultValue
+    }
+}
+
+private fun DataSnapshot.toWaypoint(): Waypoint? {
+    val id = child("id").getValue(String::class.java) ?: key ?: return null
+    val name = child("name").getValue(String::class.java) ?: ""
+    val address = child("address").getValue(String::class.java) ?: ""
+    val lat = asDouble("lat")
+    val lng = asDouble("lng")
+    val isReached = child("isReached").getValue(Boolean::class.java) ?: false
+    return Waypoint(id, name, address, lat, lng, isReached)
+}
+
+private fun DataSnapshot.toRider(): Rider? {
+    val id = child("id").getValue(String::class.java) ?: key ?: return null
+    val name = child("name").getValue(String::class.java) ?: ""
+    val phoneNumber = child("phoneNumber").getValue(String::class.java) ?: ""
+    val lat = asDouble("lat")
+    val lng = asDouble("lng")
+    val isSos = child("isSos").getValue(Boolean::class.java) ?: false
+    val speedKmh = asDouble("speedKmh")
+    val bearing = asDouble("bearing")
+    val lastUpdated = child("lastUpdated").getValue(Long::class.java) ?: 0L
+    return Rider(id, name, phoneNumber, lat, lng, isSos, speedKmh, bearing, lastUpdated)
+}
+
+private fun DataSnapshot.toRideRecord(): RideRecord? {
+    val id = child("id").getValue(String::class.java) ?: key ?: return null
+    val name = child("name").getValue(String::class.java) ?: ""
+    val date = child("date").getValue(Long::class.java) ?: 0L
+    val distanceKm = asDouble("distanceKm")
+    val topSpeedKmh = asDouble("topSpeedKmh")
+    val avgSpeedKmh = asDouble("avgSpeedKmh")
+    val durationMinutes = child("durationMinutes").getValue(Int::class.java) ?: 0
+    val destination = child("destination").getValue(String::class.java) ?: ""
+    val waypoints = child("waypoints").children.mapNotNull { it.toWaypoint() }
+    return RideRecord(id, name, date, distanceKm, topSpeedKmh, avgSpeedKmh, durationMinutes, destination, waypoints)
+}
+
+private fun DataSnapshot.toRideMeta(): RideMeta? {
+    val ownerUid = child("ownerUid").getValue(String::class.java) ?: ""
+    val name = child("name").getValue(String::class.java) ?: ""
+    val destination = child("destination").getValue(String::class.java) ?: ""
+    val destLat = asDouble("destLat")
+    val destLng = asDouble("destLng")
+    val createdAt = child("createdAt").getValue(Long::class.java) ?: 0L
+    val status = child("status").getValue(String::class.java) ?: "active"
+    val waypoints = child("waypoints").children.mapNotNull { it.toWaypoint() }
+    val isPublic = child("isPublic").getValue(Boolean::class.java) ?: true
+    return RideMeta(ownerUid, name, destination, destLat, destLng, createdAt, status, waypoints, isPublic)
+}
+
+private fun DataSnapshot.toUserProfile(): UserProfile? {
+    val uid = child("uid").getValue(String::class.java) ?: key ?: return null
+    val email = child("email").getValue(String::class.java) ?: ""
+    val displayName = child("displayName").getValue(String::class.java) ?: "Rider"
+    val memberSince = child("memberSince").getValue(Long::class.java) ?: 0L
+    val category = child("category").getValue(String::class.java) ?: "AMATEUR"
+    val totalDistanceKm = asDouble("totalDistanceKm")
+    val monthlyElevationGain = asDouble("monthlyElevationGain")
+    val averageSpeedKmh = asDouble("averageSpeedKmh")
+    val autoPauseEnabled = child("autoPauseEnabled").getValue(Boolean::class.java) ?: true
+    val isMetric = child("isMetric").getValue(Boolean::class.java) ?: true
+    val mapStyleDarkMode = child("mapStyleDarkMode").getValue(Boolean::class.java) ?: true
+    val pushAlertsEnabled = child("pushAlertsEnabled").getValue(Boolean::class.java) ?: false
+    val groupMessagesEnabled = child("groupMessagesEnabled").getValue(Boolean::class.java) ?: true
+    val sosAlertsEnabled = child("sosAlertsEnabled").getValue(Boolean::class.java) ?: true
+    val gearTitle = child("gearTitle").getValue(String::class.java) ?: "Standard Road Bike"
+    val gearSubtitle = child("gearSubtitle").getValue(String::class.java) ?: "Aluminum Frame"
+    val phoneNumber = child("phoneNumber").getValue(String::class.java) ?: ""
+    val gender = child("gender").getValue(String::class.java) ?: "Not Specified"
+    val bloodGroup = child("bloodGroup").getValue(String::class.java) ?: "Not Specified"
+    val dob = child("dob").getValue(String::class.java) ?: ""
+    val location = child("location").getValue(String::class.java) ?: ""
+    val riderId = child("riderId").getValue(String::class.java) ?: ""
+    val profilePictureUrl = child("profilePictureUrl").getValue(String::class.java) ?: ""
+    
+    return UserProfile(
+        uid = uid,
+        email = email,
+        displayName = displayName,
+        memberSince = memberSince,
+        category = category,
+        totalDistanceKm = totalDistanceKm,
+        monthlyElevationGain = monthlyElevationGain,
+        averageSpeedKmh = averageSpeedKmh,
+        autoPauseEnabled = autoPauseEnabled,
+        isMetric = isMetric,
+        mapStyleDarkMode = mapStyleDarkMode,
+        pushAlertsEnabled = pushAlertsEnabled,
+        groupMessagesEnabled = groupMessagesEnabled,
+        sosAlertsEnabled = sosAlertsEnabled,
+        gearTitle = gearTitle,
+        gearSubtitle = gearSubtitle,
+        phoneNumber = phoneNumber,
+        gender = gender,
+        bloodGroup = bloodGroup,
+        dob = dob,
+        location = location,
+        riderId = riderId,
+        profilePictureUrl = profilePictureUrl
+    )
 }

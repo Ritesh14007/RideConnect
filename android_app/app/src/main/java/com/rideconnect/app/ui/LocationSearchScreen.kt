@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,8 +24,6 @@ import com.google.android.libraries.places.api.model.AutocompletePrediction
 import com.google.android.libraries.places.api.model.Place
 import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest
 import com.google.android.libraries.places.api.net.FetchPlaceRequest
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,7 +33,7 @@ fun LocationSearchScreen(
 ) {
     val context = LocalContext.current
     val placesClient = remember { Places.createClient(context) }
-    
+
     var query by remember { mutableStateOf("") }
     var predictions by remember { mutableStateOf<List<AutocompletePrediction>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -100,8 +100,8 @@ fun LocationSearchScreen(
             },
             singleLine = true,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF1E1E1E),
-                unfocusedContainerColor = Color(0xFF1E1E1E),
+                focusedContainerColor = SurfaceContainerHigh,
+                unfocusedContainerColor = SurfaceContainerHigh,
                 focusedIndicatorColor = BrightNeonGreen,
                 unfocusedIndicatorColor = Color.DarkGray,
                 focusedTextColor = Color.White,
@@ -113,7 +113,7 @@ fun LocationSearchScreen(
         errorMessage?.let { msg ->
             Text(
                 text = msg,
-                color = Color(0xFFFF7351),
+                color = ErrorRed,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
             )

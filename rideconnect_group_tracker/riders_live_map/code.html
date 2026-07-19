@@ -108,6 +108,14 @@
 <h1 class="font-['Space_Grotesk'] tracking-tighter uppercase font-bold text-2xl tracking-widest text-[#9cff93]">RIDECONNECT</h1>
 </div>
 <div class="flex items-center gap-3">
+<!-- Rider ID Badge -->
+<div class="flex items-center gap-2 bg-primary/10 border border-primary/30 backdrop-blur-md px-3 py-1.5 asymmetric-card">
+<span class="material-symbols-outlined text-primary text-base" style="font-variation-settings: 'FILL' 1;">badge</span>
+<div class="text-right">
+<p class="text-[9px] font-bold text-on-surface-variant tracking-widest uppercase">Rider ID</p>
+<p class="text-xs font-bold text-primary tracking-wider">RC-4042</p>
+</div>
+</div>
 <div class="text-right hidden sm:block">
 <p class="text-[10px] font-bold text-primary tracking-widest uppercase">Live Session</p>
 <p class="text-xs text-on-surface-variant">4 Active Riders</p>
@@ -126,13 +134,19 @@
 </div>
 <!-- Telemetry HUD (Asymmetric Floating Panels) -->
 <div class="absolute top-24 left-6 z-10 flex flex-col gap-4">
-<div class="bg-surface-container-low/60 backdrop-blur-xl p-4 asymmetric-card border-l-2 border-primary">
-<p class="text-[10px] font-bold tracking-widest text-on-surface-variant uppercase mb-1">Group Pace</p>
+<!-- KM Remaining Widget (replaces Ride Duration) -->
+<div class="bg-surface-container-low/70 backdrop-blur-xl p-4 asymmetric-card border-l-2 border-primary shadow-[0px_0px_20px_rgba(156,255,147,0.15)]">
+<div class="flex items-center gap-1.5 mb-2">
+<span class="h-2 w-2 rounded-full bg-primary animate-pulse inline-block"></span>
+<p class="text-[10px] font-bold tracking-widest text-primary uppercase">Active</p>
+</div>
 <div class="flex items-baseline gap-1">
-<span class="font-headline text-3xl font-bold text-primary">32.4</span>
-<span class="text-xs font-bold text-on-surface-variant">KM/H</span>
+<span class="font-headline text-3xl font-bold text-primary">18.6</span>
+<span class="text-xs font-bold text-on-surface-variant">KM</span>
 </div>
+<p class="text-[10px] font-bold tracking-widest text-on-surface-variant uppercase mt-1">KM Remaining</p>
 </div>
+<!-- Elevation -->
 <div class="bg-surface-container-low/60 backdrop-blur-xl p-4 asymmetric-card">
 <p class="text-[10px] font-bold tracking-widest text-on-surface-variant uppercase mb-1">Elevation</p>
 <div class="flex items-baseline gap-1">

@@ -12,9 +12,9 @@ class LocationTracker(private val context: Context) {
     private val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
 
     @SuppressLint("MissingPermission")
-    fun getLocationUpdates(): Flow<android.location.Location> = callbackFlow {
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L).apply {
-            setMinUpdateIntervalMillis(2000L)
+    fun getLocationUpdates(trackingMode: com.rideconnect.app.models.TrackingMode = com.rideconnect.app.models.TrackingMode.HIGH_ACCURACY): Flow<android.location.Location> = callbackFlow {
+        val locationRequest = LocationRequest.Builder(trackingMode.priority, trackingMode.intervalMs).apply {
+            setMinUpdateIntervalMillis(trackingMode.minIntervalMs)
             setWaitForAccurateLocation(false)
         }.build()
 

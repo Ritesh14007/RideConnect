@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,8 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rideconnect.app.R
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 import com.rideconnect.app.viewmodel.ProfileViewModel
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,7 +44,7 @@ fun ProfileInfoScreen(
 ) {
     val profile by profileViewModel.userProfile.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    
+
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phoneNumber by remember { mutableStateOf("") }
@@ -65,11 +65,11 @@ fun ProfileInfoScreen(
     val navBackStackEntry = (androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current as? androidx.navigation.NavBackStackEntry)
     val selectedLocation = navBackStackEntry?.savedStateHandle?.get<String>("selected_location")
     val locationTarget = navBackStackEntry?.savedStateHandle?.get<String>("location_target")
-    
+
     LaunchedEffect(selectedLocation) {
         if (locationTarget == "profile") {
-            selectedLocation?.let { 
-                location = it 
+            selectedLocation?.let {
+                location = it
                 navBackStackEntry?.savedStateHandle?.remove<String>("selected_location")
             }
         }
@@ -151,7 +151,7 @@ fun ProfileInfoScreen(
                 } else {
                     painterResource(id = R.drawable.ic_rider_placeholder)
                 }
-                
+
                 Image(
                     painter = painter,
                     contentDescription = "Profile Picture",
@@ -174,7 +174,7 @@ fun ProfileInfoScreen(
                     Icon(Icons.Default.PhotoCamera, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(12.dp))
             Text("Tap to change photo", color = Color.Gray, fontSize = 12.sp)
 
@@ -182,18 +182,18 @@ fun ProfileInfoScreen(
 
             // PERSONAL INFORMATION
             ProfileSectionHeader("PERSONAL INFORMATION")
-            
+
             ProfileTextField(Icons.Default.Person, "Rider Name", fullName) { fullName = it }
             ProfileTextField(Icons.Default.Email, "Email Address", email) { email = it }
             ProfileTextField(Icons.Default.Phone, "Phone Number", phoneNumber) { phoneNumber = it }
-            
+
             // Gender Dropdown
             Box {
                 ProfileDropdownField(Icons.Default.Wc, "Gender", gender) { showGenderMenu = true }
                 DropdownMenu(
                     expanded = showGenderMenu,
                     onDismissRequest = { showGenderMenu = false },
-                    modifier = Modifier.background(Color(0xFF1E1E1E))
+                    modifier = Modifier.background(SurfaceContainerHigh)
                 ) {
                     listOf("Male", "Female", "Other").forEach { option ->
                         DropdownMenuItem(
@@ -213,7 +213,7 @@ fun ProfileInfoScreen(
                 DropdownMenu(
                     expanded = showBloodMenu,
                     onDismissRequest = { showBloodMenu = false },
-                    modifier = Modifier.background(Color(0xFF1E1E1E))
+                    modifier = Modifier.background(SurfaceContainerHigh)
                 ) {
                     listOf("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-").forEach { option ->
                         DropdownMenuItem(
@@ -231,16 +231,16 @@ fun ProfileInfoScreen(
 
             // ADDITIONAL INFORMATION
             ProfileSectionHeader("ADDITIONAL INFORMATION")
-            
+
             ProfileDropdownField(Icons.Default.CalendarToday, "Date of Birth", dob) { showDatePicker = true }
-            
+
             // Location field with smart search
             val navBackStackEntry = (androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current as? androidx.navigation.NavBackStackEntry)
             val selectedLocation = navBackStackEntry?.savedStateHandle?.get<String>("selected_location")
             LaunchedEffect(selectedLocation) {
                 selectedLocation?.let { location = it }
             }
-            
+
             ProfileDropdownField(Icons.Default.LocationOn, "Location", location) {
                 // Navigate to search
                 // Note: I need the nav controller here. I'll pass it or use a callback.
@@ -259,7 +259,7 @@ fun ProfileInfoScreen(
             onClick = {
                 val currentProfile = profile
                 val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-                
+
                 coroutineScope.launch {
                     isSaving = true
                     try {
@@ -309,7 +309,7 @@ fun ProfileInfoScreen(
             Text("SAVE CHANGES", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Black)
         }
     }
-            
+
             Spacer(modifier = Modifier.height(48.dp))
         }
     }
@@ -335,7 +335,7 @@ fun ProfileInfoScreen(
                 }
             },
             colors = DatePickerDefaults.colors(
-                containerColor = Color(0xFF1E1E1E),
+                containerColor = SurfaceContainerHigh,
                 titleContentColor = Color.White,
                 headlineContentColor = Color.White,
                 weekdayContentColor = Color.White,
@@ -353,7 +353,7 @@ fun ProfileInfoScreen(
         ) {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    surface = Color(0xFF1E1E1E),
+                    surface = SurfaceContainerHigh,
                     onSurface = Color.White,
                     onSurfaceVariant = Color.White,
                     primary = BrightNeonGreen,
@@ -393,7 +393,7 @@ fun ProfileTextField(icon: ImageVector, label: String, value: String, onValueCha
         colors = TextFieldDefaults.outlinedTextFieldColors(
             focusedBorderColor = BrightNeonGreen,
             unfocusedBorderColor = Color.Transparent,
-            containerColor = Color(0xFF131313),
+            containerColor = SurfaceColor,
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
             cursorColor = BrightNeonGreen
@@ -410,7 +410,7 @@ fun ProfileDropdownField(icon: ImageVector, label: String, value: String, onClic
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF131313))
+            .background(SurfaceColor)
             .clickable { onClick() }
             .padding(16.dp)
     ) {

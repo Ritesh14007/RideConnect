@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,9 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 import com.rideconnect.app.viewmodel.RideActionState
+import com.rideconnect.app.utils.LocationPermissionGate
 
 @Composable
 fun StartRideScreen(
@@ -56,7 +57,6 @@ fun StartRideScreen(
     // Use remember (not rememberSaveable) — Waypoint is not Parcelable (Firebase needs plain data class)
     var invitedMembers by remember { mutableStateOf(emptyList<String>()) }
     var waypoints by remember { mutableStateOf(emptyList<com.rideconnect.app.models.Waypoint>()) }
-    var newWaypointName by rememberSaveable { mutableStateOf("") }
     var isPublicRide by rememberSaveable { mutableStateOf(true) }
 
     // Observe result from location search
@@ -65,11 +65,11 @@ fun StartRideScreen(
     val selectedLat = navBackStackEntry?.savedStateHandle?.get<Double>("selected_lat") ?: 0.0
     val selectedLng = navBackStackEntry?.savedStateHandle?.get<Double>("selected_lng") ?: 0.0
     val locationTarget = navBackStackEntry?.savedStateHandle?.get<String>("location_target")
-    
+
     LaunchedEffect(selectedLocation) {
         if (locationTarget == "destination") {
-            selectedLocation?.let { 
-                destination = it 
+            selectedLocation?.let {
+                destination = it
                 destLat = selectedLat
                 destLng = selectedLng
             }
@@ -98,10 +98,10 @@ fun StartRideScreen(
             .padding(24.dp)
     ) {
         Spacer(modifier = Modifier.height(24.dp))
-        
+
         Text("MISSION BRIEF", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Text("START NEW RIDE", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
-        
+
         Spacer(modifier = Modifier.height(32.dp))
 
         // MAP PREVIEW AREA
@@ -110,18 +110,18 @@ fun StartRideScreen(
                 .fillMaxWidth()
                 .height(200.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF161616))
+                .background(SurfaceColor)
         ) {
             // Placeholder map graphics can go here
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1A1A)))
-            
+            Box(modifier = Modifier.fillMaxSize().background(SurfaceContainer))
+
             // CURRENT LOCATION BADGE
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(16.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.8f))
+                    .background(DarkBackground.copy(alpha = 0.86f))
                     .border(1.dp, BrightNeonGreen.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -150,8 +150,8 @@ fun StartRideScreen(
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("", color = Color.DarkGray) },
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF1E1E1E),
-                unfocusedContainerColor = Color(0xFF1E1E1E),
+                focusedContainerColor = SurfaceContainerHigh,
+                unfocusedContainerColor = SurfaceContainerHigh,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 focusedTextColor = Color.White,
@@ -176,7 +176,7 @@ fun StartRideScreen(
             trailingIcon = { Icon(Icons.Default.Search, "Search", tint = Color.DarkGray) },
             enabled = false, // Disable typing, force click
             colors = TextFieldDefaults.colors(
-                disabledContainerColor = Color(0xFF1E1E1E),
+                disabledContainerColor = SurfaceContainerHigh,
                 disabledTextColor = Color.White,
                 disabledIndicatorColor = Color.Transparent,
                 disabledPlaceholderColor = Color.DarkGray
@@ -184,80 +184,6 @@ fun StartRideScreen(
             shape = RoundedCornerShape(8.dp),
             singleLine = true
         )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // WAYPOINTS
-        Text("WAYPOINTS (STOPS)", color = Color.LightGray, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = newWaypointName,
-                onValueChange = { newWaypointName = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("e.g. Fuel Stop, Coffee", color = Color.DarkGray) },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF1E1E1E),
-                    unfocusedContainerColor = Color(0xFF1E1E1E),
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
-                ),
-                shape = RoundedCornerShape(8.dp),
-                singleLine = true
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Button(
-                onClick = {
-                    if (newWaypointName.isNotBlank()) {
-                        navBackStackEntry?.savedStateHandle?.set("waypoint_name", newWaypointName)
-                        onNavigateToLocationSearch("waypoint_${System.currentTimeMillis()}")
-                        newWaypointName = ""
-                    }
-                },
-                modifier = Modifier.height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222222)),
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Icon(Icons.Default.Add, null, tint = BrightNeonGreen)
-            }
-        }
-        
-        if (waypoints.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                waypoints.forEachIndexed { index, wp ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF161616))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(BrightNeonGreen.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("${index + 1}", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(wp.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(wp.address, color = Color.Gray, fontSize = 10.sp, maxLines = 1)
-                        }
-                        IconButton(onClick = { waypoints = waypoints - wp }) {
-                            Icon(Icons.Default.Close, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -270,7 +196,7 @@ fun StartRideScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF161616))
+                    .background(SurfaceColor)
                     .padding(16.dp)
             ) {
                 val distanceKm = if (currentLocation != null && destLat != 0.0) {
@@ -293,7 +219,7 @@ fun StartRideScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF161616))
+                    .background(SurfaceColor)
                     .padding(16.dp)
             ) {
                 Column {
@@ -312,7 +238,7 @@ fun StartRideScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF161616))
+                .background(SurfaceColor)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -336,12 +262,12 @@ fun StartRideScreen(
         // SUCCESS STATE - SHOW RIDE ID
         if (rideActionState is RideActionState.Success) {
             val rideId = rideActionState.rideId
-            
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF1A2E1A))
+                    .background(SuccessSurface)
                     .border(2.dp, BrightNeonGreen, RoundedCornerShape(24.dp))
                     .padding(24.dp)
             ) {
@@ -366,15 +292,15 @@ fun StartRideScreen(
                         color = Color.Gray,
                         fontSize = 12.sp
                     )
-                    
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
                     // Ride ID Display Box
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black)
+                            .background(DarkBackground)
                             .border(2.dp, BrightNeonGreen.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                             .padding(vertical = 20.dp, horizontal = 24.dp),
                         contentAlignment = Alignment.Center
@@ -388,9 +314,9 @@ fun StartRideScreen(
                             textAlign = TextAlign.Center
                         )
                     }
-                    
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
                     // Action Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -402,21 +328,21 @@ fun StartRideScreen(
                                 clipboardManager.setText(AnnotatedString(rideId))
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A)),
+                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceRaised),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, null, tint = BrightNeonGreen, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("COPY", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        
+
                         // Share Button
                         Button(
                             onClick = {
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_SUBJECT, "Join my RideConnect ride!")
-                                    putExtra(Intent.EXTRA_TEXT, "Join my ride on RideConnect! Ride ID: $rideId")
+                                    putExtra(Intent.EXTRA_TEXT, "Join my group ride on RideConnect!\n\nRide ID: $rideId\n\nTap to join instantly:\nrideconnect://join?code=$rideId")
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Ride ID"))
                             },
@@ -429,14 +355,14 @@ fun StartRideScreen(
                             Text("SHARE", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
                     // Go to Map Button
                     Button(
                         onClick = { onNavigateToMap() },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A)),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceRaised),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("GO TO LIVE MAP", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -445,32 +371,38 @@ fun StartRideScreen(
             }
         } else {
         // START BUTTON
-        Button(
-            onClick = { onStart(rideName, destination, destLat, destLng, invitedMembers, waypoints, isPublicRide) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrightNeonGreen),
-            shape = RoundedCornerShape(16.dp),
-            enabled = rideActionState !is RideActionState.Loading && rideName.isNotBlank() && destination.isNotBlank()
-        ) {
-            if (rideActionState is RideActionState.Loading) {
-                CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            } else {
-                Text(
-                    "BECOME RIDE LEADER & START",
-                    color = Color.Black,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-0.5).sp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.Default.ElectricBolt, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+        LocationPermissionGate(
+            onPermissionGranted = {
+                onStart(rideName, destination, destLat, destLng, invitedMembers, waypoints, isPublicRide)
+            }
+        ) { requestPermission ->
+            Button(
+                onClick = requestPermission,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrightNeonGreen),
+                shape = RoundedCornerShape(16.dp),
+                enabled = rideActionState !is RideActionState.Loading && rideName.isNotBlank() && destination.isNotBlank()
+            ) {
+                if (rideActionState is RideActionState.Loading) {
+                    CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        "BECOME RIDE LEADER & START",
+                        color = Color.Black,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Default.ElectricBolt, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-        
+
         Text(
             "BY STARTING THIS RIDE, YOU AGREE TO BE THE PRIMARY NAVIGATOR AND SAFETY LEAD FOR ALL JOINING MEMBERS.",
             color = Color.DarkGray,

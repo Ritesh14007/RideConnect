@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 
 import com.rideconnect.app.viewmodel.ProfileViewModel
 import androidx.compose.runtime.collectAsState
@@ -79,8 +79,8 @@ fun ProfileScreen(
                 modifier = Modifier
                     .size(100.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF1E1E1E))
-                    .border(2.dp, Color(0xFF333333), RoundedCornerShape(24.dp))
+                    .background(SurfaceContainerHigh)
+                    .border(2.dp, SurfaceStroke, RoundedCornerShape(24.dp))
             ) {
                 Icon(Icons.Default.DirectionsBike, null, tint = BrightNeonGreen, modifier = Modifier.size(60.dp).align(Alignment.Center))
             }
@@ -113,10 +113,10 @@ fun ProfileScreen(
         val elevGain = profile?.monthlyElevationGain ?: 0.0
         val avgSpeed = profile?.averageSpeedKmh ?: 0.0
         val isMetric = profile?.isMetric ?: true
-        
+
         val distLabel = if (isMetric) "KM" else "MI"
         val distMult = if (isMetric) 1.0 else 0.621371
-        
+
         ProfileStatBlock("TOTAL DISTANCE", String.format("%.1f", totalDist * distMult), distLabel, fraction = 0.8f)
         Spacer(modifier = Modifier.height(16.dp))
         ProfileStatBlock("ELEV GAIN", String.format("%.1f", elevGain * distMult), distLabel, fraction = 0.4f)
@@ -136,7 +136,7 @@ fun ProfileScreen(
                 .fillMaxWidth()
                 .height(150.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF161616))
+                .background(SurfaceColor)
                 .padding(16.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -146,9 +146,9 @@ fun ProfileScreen(
                 ProfileSummaryRow("Group messages", if (profile?.groupMessagesEnabled != false) "Enabled" else "Disabled")
             }
         }
-        
+
         Spacer(modifier = Modifier.height(32.dp))
-        
+
         // CURRENT STATUS
         Row(modifier = Modifier.fillMaxWidth()) {
             Text("Current Status", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -169,7 +169,7 @@ fun ProfileScreen(
         val gearTitle = profile?.gearTitle ?: "Standard Road Bike"
         val gearSubtitle = profile?.gearSubtitle ?: "Aluminum Frame"
         GearItem(gearTitle, gearSubtitle)
-        
+
         Spacer(modifier = Modifier.height(48.dp))
     }
 }
@@ -192,7 +192,7 @@ fun ProfileStatBlock(title: String, value: String, unit: String, fraction: Float
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF161616))
+            .background(SurfaceColor)
             .padding(16.dp)
     ) {
         Column {
@@ -204,7 +204,7 @@ fun ProfileStatBlock(title: String, value: String, unit: String, fraction: Float
                 Text(unit, color = BrightNeonGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF222222))) {
+            Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(SurfaceRaised)) {
                 Box(modifier = Modifier.fillMaxWidth(fraction).height(4.dp).background(BrightNeonGreen))
             }
         }
@@ -216,7 +216,7 @@ fun AchievementCard(title: String, icon: androidx.compose.ui.graphics.vector.Ima
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF161616))
+            .background(SurfaceColor)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -237,14 +237,14 @@ fun GearItem(title: String, subtitle: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF161616))
-            .clickable { 
+            .background(SurfaceColor)
+            .clickable {
                 android.widget.Toast.makeText(context, "Gear details for $title to be implemented", android.widget.Toast.LENGTH_SHORT).show()
             }
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF222222)), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceRaised), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Build, null, tint = BrightNeonGreen, modifier = Modifier.size(24.dp))
             }
             Spacer(modifier = Modifier.width(16.dp))

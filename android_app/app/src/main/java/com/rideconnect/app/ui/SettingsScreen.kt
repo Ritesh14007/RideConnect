@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,8 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 import com.rideconnect.app.viewmodel.AuthViewModel
 import com.rideconnect.app.viewmodel.ProfileViewModel
 
@@ -43,7 +43,12 @@ fun SettingsScreen(
     val sosAlerts = profile?.sosAlertsEnabled ?: true
     val pushAlerts = profile?.pushAlertsEnabled ?: false
     val isMetric = profile?.isMetric ?: true
-    
+    val sharingLocation = profile?.sharingLocation ?: true
+    val visibilityStatus = profile?.visibilityStatus ?: "EVERYONE"
+
+    var showDeleteHistoryDialog by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
 
     Column(
         modifier = Modifier
@@ -67,10 +72,10 @@ fun SettingsScreen(
             // PROFILE BLOCK
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
-                    modifier = Modifier.weight(1.5f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1E1E)).padding(16.dp)
+                    modifier = Modifier.weight(1.5f).clip(RoundedCornerShape(16.dp)).background(SurfaceContainerHigh).padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.Gray)) {
+                        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceRaised)) {
                             Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(BrightNeonGreen).align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
                         }
                         Spacer(modifier = Modifier.width(16.dp))
@@ -81,7 +86,7 @@ fun SettingsScreen(
                     }
                 }
                 Box(
-                    modifier = Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF0F2611)),
+                    modifier = Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp)).background(SuccessSurface),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -126,7 +131,7 @@ fun SettingsScreen(
                 Switch(checked = autoPause, onCheckedChange = { profileViewModel.toggleAutoPause(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
             })
             SettingsListItem(Icons.Default.SquareFoot, "Units", trailing = {
-                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222))) {
+                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
                     Box(modifier = Modifier.background(if(isMetric) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleUnits(true) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text("METRIC", color = if(isMetric) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
@@ -136,7 +141,7 @@ fun SettingsScreen(
                 }
             })
             SettingsListItem(Icons.Default.Map, "Map Style", trailing = {
-                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222))) {
+                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
                     val isDark = profile?.mapStyleDarkMode != false
                     Box(modifier = Modifier.background(if(!isDark) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleMapStyle(false) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text("LIGHT", color = if(!isDark) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -159,8 +164,61 @@ fun SettingsScreen(
                 Switch(checked = sosAlerts, onCheckedChange = { profileViewModel.toggleSosAlerts(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
             })
 
+            Spacer(modifier = Modifier.height(24.dp))
+            SettingsSectionHeading("PRIVACY & SECURITY")
+            SettingsListItem(Icons.Default.LocationOn, "Live Location Sharing", trailing = {
+                Switch(checked = sharingLocation, onCheckedChange = { profileViewModel.toggleSharingLocation(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
+            })
+            SettingsListItem(Icons.Default.Visibility, "Who Can See Me", trailing = {
+                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
+                    Box(modifier = Modifier.background(if(visibilityStatus == "EVERYONE") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("EVERYONE") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text("EVERYONE", color = if(visibilityStatus == "EVERYONE") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(modifier = Modifier.background(if(visibilityStatus == "RIDE_ONLY") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("RIDE_ONLY") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text("RIDE ONLY", color = if(visibilityStatus == "RIDE_ONLY") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(modifier = Modifier.background(if(visibilityStatus == "NONE") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("NONE") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text("NONE", color = if(visibilityStatus == "NONE") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            })
+            SettingsListItem(
+                icon = Icons.Default.Delete,
+                title = "Clear Ride History",
+                onClick = { showDeleteHistoryDialog = true },
+                trailing = {
+                    Text("DELETE", color = ErrorRed, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                }
+            )
+
+            if (showDeleteHistoryDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteHistoryDialog = false },
+                    title = { Text("Delete History?", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = { Text("Are you sure you want to permanently delete all your ride records? This cannot be undone.", color = Color.LightGray) },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                profileViewModel.deleteRideHistory()
+                                showDeleteHistoryDialog = false
+                                android.widget.Toast.makeText(context, "Ride history cleared successfully", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                        ) {
+                            Text("DELETE ALL", color = Color.White)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteHistoryDialog = false }) {
+                            Text("CANCEL", color = Color.Gray)
+                        }
+                    },
+                    containerColor = SurfaceColor
+                )
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
-            
+
             // LOG OUT
             Button(
                 onClick = {
@@ -168,12 +226,12 @@ fun SettingsScreen(
                     onLogout()
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E1E1E)),
+                colors = ButtonDefaults.buttonColors(containerColor = SurfaceContainerHigh),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("LOG OUT", color = Color(0xFFFF7351), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                Text("LOG OUT", color = ErrorRed, fontSize = 14.sp, fontWeight = FontWeight.Black)
             }
-            
+
             Spacer(modifier = Modifier.height(16.dp))
             Text("VERSION 4.2.0-KINETIC", color = Color.DarkGray, fontSize = 10.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(48.dp))

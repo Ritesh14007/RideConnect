@@ -10,6 +10,7 @@ import android.net.NetworkRequest
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.maps.model.LatLng
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.rideconnect.app.models.ChatMessage
 import com.rideconnect.app.models.Rider
 import com.rideconnect.app.models.UserProfile
@@ -28,6 +29,8 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FirebaseRepository()
     private val locationTracker = LocationTracker(application)
     private val auth = FirebaseAuth.getInstance()
+    private val database = com.rideconnect.app.db.AppDatabase.getDatabase(application)
+    private val rideRecordDao = database.rideRecordDao()
 
     private val _riders = MutableStateFlow<List<Rider>>(emptyList())
     // Throttled version for UI to save battery/CPU
@@ -84,11 +87,17 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     val currentLocation = _currentLocation.asStateFlow()
 
 
+    private var baseLocationJob: Job? = null
     private var locationJob: Job? = null
     private var ridersJob: Job? = null
     private var invitesJob: Job? = null
     private var metaJob: Job? = null
     private var profileJob: Job? = null
+    private var localHistoryJob: Job? = null
+    private var historyJob: Job? = null
+    private val seenInviteIds = mutableSetOf<String>()
+    private var isFirstInviteEmission = true
+    private val notifiedSosRiders = mutableSetOf<String>()
 
     private val _rideHistory = MutableStateFlow<List<com.rideconnect.app.models.RideRecord>>(emptyList())
     val rideHistory = _rideHistory.asStateFlow()
@@ -98,6 +107,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _followMode = MutableStateFlow(FollowMode.FOLLOW_ME)
     val followMode = _followMode.asStateFlow()
+
+    private val _trackingMode = MutableStateFlow(com.rideconnect.app.models.TrackingMode.HIGH_ACCURACY)
+    val trackingMode = _trackingMode.asStateFlow()
 
     private val _timeToDestMinutes = MutableStateFlow<Int?>(null)
     val timeToDestMinutes = _timeToDestMinutes.asStateFlow()
@@ -113,6 +125,18 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         observeCurrentUserProfile()
         setupNetworkMonitoring()
         startUiThrottling()
+        startBaseLocationMonitoring()
+        restoreActiveRideIfRunning()
+    }
+
+    private fun restoreActiveRideIfRunning() {
+        viewModelScope.launch {
+            com.rideconnect.app.service.RideTrackingService.activeRideId.collect { rideId ->
+                if (rideId != null && _currentRideId.value != rideId) {
+                    activateRide(rideId)
+                }
+            }
+        }
     }
 
     fun toggleDayMode() {
@@ -131,6 +155,31 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    private fun startBaseLocationMonitoring() {
+        baseLocationJob?.cancel()
+        baseLocationJob = viewModelScope.launch {
+            while (true) {
+                try {
+                    val context = getApplication<Application>()
+                    val fineLoc = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    val coarseLoc = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    if (fineLoc == android.content.pm.PackageManager.PERMISSION_GRANTED || coarseLoc == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        locationTracker.getLocationUpdates().collect { location ->
+                            if (_currentRideId.value.isNullOrBlank()) {
+                                _currentLocation.value = LatLng(location.latitude, location.longitude)
+                            }
+                        }
+                    }
+                } catch (e: SecurityException) {
+                    // Ignore security exception, wait for permission
+                } catch (e: Exception) {
+                    // Ignore other exceptions
+                }
+                delay(5000)
+            }
+        }
+    }
+
     private fun startUiThrottling() {
         viewModelScope.launch {
             while (true) {
@@ -143,15 +192,45 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadHistory() {
         auth.currentUser?.uid?.let { uid ->
-            viewModelScope.launch {
-                repository.observeRideHistory(uid).collect {
-                    _rideHistory.value = it
+            // 1. Collect from local Room database flow
+            localHistoryJob?.cancel()
+            localHistoryJob = viewModelScope.launch {
+                rideRecordDao.getAllRideRecords().collect { localRecords ->
+                    _rideHistory.value = localRecords
                 }
             }
+
+            // 2. Collect from remote Firebase and update local database
+            historyJob?.cancel()
+            historyJob = viewModelScope.launch {
+                try {
+                    repository.observeRideHistory(uid).collect { remoteRecords ->
+                        rideRecordDao.insertRideRecords(remoteRecords)
+                    }
+                } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
+            }
+
+            // 3. Observe pending invites
             viewModelScope.launch {
-                repository.observeUserPendingInvites(uid).collect { pendingList ->
-                    _pendingInvites.value = pendingList
-                }
+                try {
+                    repository.observeUserPendingInvites(uid).collect { pendingList ->
+                        val newInvites = pendingList.filter { it.rideId !in seenInviteIds }
+                        if (!isFirstInviteEmission && newInvites.isNotEmpty()) {
+                            val context = getApplication<Application>()
+                            newInvites.forEach { invite ->
+                                com.rideconnect.app.utils.NotificationHelper.showNotification(
+                                    context,
+                                    "New Ride Invite",
+                                    "You have been invited to join \"${invite.rideName}\""
+                                )
+                            }
+                        }
+                        seenInviteIds.clear()
+                        seenInviteIds.addAll(pendingList.map { it.rideId })
+                        isFirstInviteEmission = false
+                        _pendingInvites.value = pendingList
+                    }
+                } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
             }
         }
     }
@@ -176,9 +255,11 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         val currentUser = auth.currentUser ?: return
         profileJob?.cancel()
         profileJob = viewModelScope.launch {
-            repository.observeUserProfile(currentUser.uid, currentUser.email).collect { profile ->
-                currentUserProfile.value = profile
-            }
+            try {
+                repository.observeUserProfile(currentUser.uid, currentUser.email).collect { profile ->
+                    currentUserProfile.value = profile
+                }
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
         }
     }
 
@@ -186,6 +267,10 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         if (_currentRideId.value == null) return
         val uid = auth.currentUser?.uid ?: return
         
+        // Stop foreground service
+        val context = getApplication<Application>()
+        context.stopService(android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java))
+
         val durationMin = ((System.currentTimeMillis() - rideStartTime) / 60000).toInt()
         val avgSpeed = if (durationMin > 0) (_totalDistanceKm.value / (durationMin / 60f)) else 0f
         
@@ -193,15 +278,23 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             name = "Ride at ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
             date = System.currentTimeMillis(),
             distanceKm = _totalDistanceKm.value.toDouble(),
-            topSpeedKmh = topSpeed,
-            avgSpeedKmh = avgSpeed,
+            topSpeedKmh = topSpeed.toDouble(),
+            avgSpeedKmh = avgSpeed.toDouble(),
             durationMinutes = durationMin,
             destination = "",
             waypoints = _currentWaypoints.value
         )
         
         viewModelScope.launch {
-            repository.saveRideRecord(uid, record)
+            try {
+                // Save to local Room cache first for immediate offline feedback
+                rideRecordDao.insertRideRecord(record)
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
+
+            try {
+                repository.saveRideRecord(uid, record)
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
+
             // Cleanup active ride
             _currentRideId.value = null
             locationJob?.cancel()
@@ -305,90 +398,123 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startLocationTracking(rideId: String) {
         locationJob?.cancel()
+        val context = getApplication<Application>()
+
+        // Start foreground service if not already running
+        if (com.rideconnect.app.service.RideTrackingService.isServiceRunning.value == false) {
+            val serviceIntent = android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java).apply {
+                putExtra("RIDE_ID", rideId)
+                putExtra("RIDER_ID", riderId)
+                putExtra("DISPLAY_NAME", riderName)
+                putExtra("PHONE_NUMBER", riderPhoneNumber)
+                putExtra("DEST_LAT", _destLat.value)
+                putExtra("DEST_LNG", _destLng.value)
+                putExtra("TRACKING_MODE", _trackingMode.value.name)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+        }
+
+        // Bind ViewModel states to the Service's flows for UI consumption
         locationJob = viewModelScope.launch {
-            locationTracker.getLocationUpdates().collect { location ->
-                val speedMps = if (location.hasSpeed()) location.speed else 0f
-                val speedKmh = speedMps * 3.6f
-                _currentSpeedKmh.value = speedKmh
-                if (speedKmh > topSpeed) topSpeed = speedKmh
+            launch {
+                com.rideconnect.app.service.RideTrackingService.currentLocation.collect { location ->
+                    if (location != null) {
+                        _currentLocation.value = LatLng(location.latitude, location.longitude)
 
-                _currentLocation.value = com.google.android.gms.maps.model.LatLng(location.latitude, location.longitude)
-
-                lastLocation?.let { prevLoc ->
-                    val distanceMeters = prevLoc.distanceTo(location)
-                    _totalDistanceKm.value += (distanceMeters / 1000f)
-                }
-                
-                // Adaptive Throttling: Only upload if we've moved 5m or 5s have passed
-                val timeSinceLastUpload = System.currentTimeMillis() - lastFirebaseUploadTime
-                val distanceMoved = lastLocation?.let { it.distanceTo(location) } ?: 10f
-
-                if (timeSinceLastUpload > 5000 || distanceMoved > 5) {
-                    // Update ETA calculation
-                    val dist = _distanceToDestinationKm.value
-                    if (dist != null && dist > 0) {
-                        if (speedKmh > 5f) {
-                            val hours = dist / speedKmh
-                            _timeToDestMinutes.value = (hours * 60).toInt()
-                        } else {
-                            _timeToDestMinutes.value = null
+                        // Local incremental distance calculation
+                        lastLocation?.let { prevLoc ->
+                            val distanceMeters = prevLoc.distanceTo(location)
+                            _totalDistanceKm.value += (distanceMeters / 1000f)
                         }
-                    } else {
-                        _timeToDestMinutes.value = null
-                    }
-
-                    if (riderId.isNotBlank()) {
-                        repository.updateRiderLocation(
-                            rideId = rideId,
-                            riderId = riderId,
-                            lat = location.latitude,
-                            lng = location.longitude,
-                            displayName = riderName,
-                            phoneNumber = riderPhoneNumber,
-                            speedKmh = speedKmh
-                        )
-                        lastFirebaseUploadTime = System.currentTimeMillis()
                         lastLocation = location
                     }
+                }
+            }
+
+            launch {
+                com.rideconnect.app.service.RideTrackingService.currentSpeedKmh.collect { speedKmh ->
+                    _currentSpeedKmh.value = speedKmh
+                    if (speedKmh > topSpeed) {
+                        topSpeed = speedKmh
+                    }
+                }
+            }
+
+            launch {
+                com.rideconnect.app.service.RideTrackingService.distanceToDestinationKm.collect { dist ->
+                    _distanceToDestinationKm.value = dist
+                }
+            }
+
+            launch {
+                com.rideconnect.app.service.RideTrackingService.timeToDestMinutes.collect { eta ->
+                    _timeToDestMinutes.value = eta
                 }
             }
         }
     }
 
     private fun observeRiders(rideId: String) {
+        notifiedSosRiders.clear()
         ridersJob?.cancel()
         ridersJob = viewModelScope.launch {
-            repository.observeRiders(rideId).collect {
-                _riders.value = it
-            }
+            try {
+                repository.observeRiders(rideId).collect { ridersList ->
+                    val currentUid = auth.currentUser?.uid
+                    ridersList.forEach { rider ->
+                        if (rider.isSos && rider.id != currentUid && rider.id !in notifiedSosRiders) {
+                            notifiedSosRiders.add(rider.id)
+                            val context = getApplication<Application>()
+                            com.rideconnect.app.utils.NotificationHelper.showNotification(
+                                context,
+                                "Emergency Alert",
+                                "${rider.name} has triggered an SOS emergency!"
+                            )
+                        }
+                    }
+                    _riders.value = ridersList
+                }
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
         }
     }
 
     private fun observeInvites(rideId: String) {
         invitesJob?.cancel()
         invitesJob = viewModelScope.launch {
-            repository.observeRideInvites(rideId).collect {
-                _rideInvites.value = it
-                _rideInviteLabels.value = repository.resolveInviteLabels(it)
-            }
+            try {
+                repository.observeRideInvites(rideId).collect {
+                    _rideInvites.value = it
+                    _rideInviteLabels.value = repository.resolveInviteLabels(it)
+                }
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
         }
     }
 
     private fun observeRideMeta(rideId: String) {
         metaJob?.cancel()
         metaJob = viewModelScope.launch {
-            repository.observeRideMeta(rideId).collect { meta ->
-                meta?.let {
-                    _currentWaypoints.value = it.waypoints
-                    _rideDestination.value = it.destination
-                    _destLat.value = it.destLat
-                    _destLng.value = it.destLng
+            try {
+                repository.observeRideMeta(rideId).collect { meta ->
+                    meta?.let {
+                        _currentWaypoints.value = it.waypoints
+                        _rideDestination.value = it.destination
+                        _destLat.value = it.destLat
+                        _destLng.value = it.destLng
+                    }
                 }
-            }
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
         }
     }
 
     fun leaveRide() {
+        // Stop foreground service
+        val context = getApplication<Application>()
+        context.stopService(android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java))
+
         locationJob?.cancel()
         ridersJob?.cancel()
         invitesJob?.cancel()
@@ -435,6 +561,28 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         _followMode.value = mode
     }
 
+    fun setTrackingMode(mode: com.rideconnect.app.models.TrackingMode) {
+        _trackingMode.value = mode
+        val rideId = _currentRideId.value
+        if (rideId != null) {
+            val context = getApplication<Application>()
+            val serviceIntent = android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java).apply {
+                putExtra("RIDE_ID", rideId)
+                putExtra("RIDER_ID", riderId)
+                putExtra("DISPLAY_NAME", riderName)
+                putExtra("PHONE_NUMBER", riderPhoneNumber)
+                putExtra("DEST_LAT", _destLat.value)
+                putExtra("DEST_LNG", _destLng.value)
+                putExtra("TRACKING_MODE", mode.name)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+        }
+    }
+
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
@@ -464,36 +612,25 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         startTimer()
     }
 
+    fun clearLocalHistory() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                rideRecordDao.deleteAll()
+            } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        baseLocationJob?.cancel()
         locationJob?.cancel()
         ridersJob?.cancel()
         invitesJob?.cancel()
         metaJob?.cancel()
         timerJob?.cancel()
         profileJob?.cancel()
-    }
-
-    fun joinRide(rideId: String, onComplete: () -> Unit = {}) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val uid = auth.currentUser?.uid ?: return@launch
-            _rideActionState.value = RideActionState.Loading
-            
-            // Check if ride exists
-            when (repository.canJoinRide(rideId, uid)) {
-                com.rideconnect.app.repository.JoinRideCheck.NotFound -> {
-                    _rideActionState.value = RideActionState.Error("Ride not found. Check the ID.")
-                    return@launch
-                }
-                else -> {
-                    // Just join it if they have the ID
-                    repository.joinRide(rideId, uid)
-                    activateRide(rideId)
-                    _rideActionState.value = RideActionState.Success(rideId)
-                    onComplete()
-                }
-            }
-        }
+        localHistoryJob?.cancel()
+        historyJob?.cancel()
     }
 
     fun acceptInvite(invite: com.rideconnect.app.models.PendingRideInvite, onComplete: () -> Unit = {}) {

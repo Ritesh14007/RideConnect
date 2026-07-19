@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,8 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rideconnect.app.models.RideRecord
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
 import com.rideconnect.app.viewmodel.RideViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -69,10 +69,10 @@ fun HistoryScreen(
 @Composable
 fun HistoryCard(record: RideRecord) {
     val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-    
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        colors = CardDefaults.cardColors(containerColor = SurfaceColor),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -92,9 +92,9 @@ fun HistoryCard(record: RideRecord) {
                     fontWeight = FontWeight.Black
                 )
             }
-            
+
             Divider(modifier = Modifier.padding(vertical = 12.dp), color = Color.DarkGray, thickness = 0.5.dp)
-            
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 StatItem("Top Speed", "${String.format("%.1f", record.topSpeedKmh)} km/h")
                 StatItem("Avg Speed", "${String.format("%.1f", record.avgSpeedKmh)} km/h")

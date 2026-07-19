@@ -7,6 +7,7 @@ data class Rider(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val isSos: Boolean = false,
-    val speedKmh: Float = 0f,
+    val speedKmh: Double = 0.0,
+    val bearing: Double = 0.0,
     val lastUpdated: Long = 0L
 )

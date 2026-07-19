@@ -1,5 +1,7 @@
 package com.rideconnect.app.ui
 
+import com.rideconnect.app.ui.theme.*
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -13,9 +15,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.rideconnect.app.ui.theme.BrightNeonGreen
-import com.rideconnect.app.ui.theme.DarkBackground
-import com.rideconnect.app.ui.theme.SurfaceColor
 import com.rideconnect.app.viewmodel.AuthViewModel
 import com.rideconnect.app.viewmodel.RideActionState
 import com.rideconnect.app.viewmodel.RideViewModel
@@ -45,7 +44,8 @@ fun MainScreen(
     authViewModel: AuthViewModel,
     profileViewModel: ProfileViewModel = viewModel(),
     chatViewModel: ChatViewModel = viewModel(),
-    rootNavController: NavHostController // To go back to login if needed
+    rootNavController: NavHostController, // To go back to login if needed
+    initialJoinCode: String? = null
 ) {
     val bottomNavController = rememberNavController()
     val navBackStackEntry by bottomNavController.currentBackStackEntryAsState()
@@ -69,6 +69,16 @@ fun MainScreen(
         }
     }
 
+    // Auto-navigate to join tab if opened via deep link
+    LaunchedEffect(initialJoinCode) {
+        if (!initialJoinCode.isNullOrBlank()) {
+            bottomNavController.navigate("main_join/$initialJoinCode") {
+                popUpTo(bottomNavController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        }
+    }
+
     // Define items
     val items = listOf(
         BottomNavItem.Home,
@@ -81,7 +91,7 @@ fun MainScreen(
     Scaffold(
         bottomBar = {
             NavigationBar(
-                containerColor = Color.Black,
+                containerColor = DarkBackground,
                 contentColor = Color.White
             ) {
                 items.forEach { item ->
@@ -91,9 +101,9 @@ fun MainScreen(
                         selected = currentRoute == item.route,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = BrightNeonGreen,
-                            unselectedIconColor = Color.Gray,
+                            unselectedIconColor = TextOnSurfaceVariant,
                             selectedTextColor = BrightNeonGreen,
-                            unselectedTextColor = Color.Gray,
+                            unselectedTextColor = TextOnSurfaceVariant,
                             indicatorColor = Color.Transparent
                         ),
                         onClick = {
@@ -112,7 +122,7 @@ fun MainScreen(
         NavHost(
             navController = bottomNavController,
             startDestination = BottomNavItem.Home.route,
-            modifier = Modifier.padding(paddingValues).padding(bottom = 0.dp) // Avoid double padding 
+            modifier = Modifier.padding(paddingValues).padding(bottom = 0.dp) // Avoid double padding
         ) {
             composable(BottomNavItem.Home.route) {
                 HomeScreen(
@@ -148,6 +158,17 @@ fun MainScreen(
                     onNavigateToMap = { bottomNavController.navigate("main_map") }
                 )
             }
+            composable("main_join/{code}") { backStackEntry ->
+                val code = backStackEntry.arguments?.getString("code") ?: ""
+                JoinRideScreen(
+                    rideActionState = rideActionState,
+                    initialRideId = code,
+                    onJoin = { rideId ->
+                        rideViewModel.joinRide(rideId)
+                    },
+                    onNavigateToMap = { bottomNavController.navigate("main_map") }
+                )
+            }
             composable(BottomNavItem.Map.route) {
                 MapScreen(
                     viewModel = rideViewModel,
@@ -168,6 +189,7 @@ fun MainScreen(
                     authViewModel = authViewModel,
                     profileViewModel = profileViewModel,
                     onLogout = {
+                        rideViewModel.clearLocalHistory()
                         rootNavController.navigate("login") {
                             popUpTo(0) { inclusive = true }
                         }
