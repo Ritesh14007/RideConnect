@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
@@ -220,13 +222,29 @@ fun StartRideScreen(
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(SurfaceColor)
+                    .border(
+                        width = if (!isPublicRide) 2.dp else 0.dp,
+                        color = if (!isPublicRide) WarningAmber else Color.Transparent,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { isPublicRide = !isPublicRide }
                     .padding(16.dp)
             ) {
                 Column {
-                    Icon(Icons.Default.Visibility, null, tint = Color.LightGray, modifier = Modifier.size(20.dp))
+                    Icon(
+                        if (isPublicRide) Icons.Default.LockOpen else Icons.Default.Lock,
+                        null,
+                        tint = if (isPublicRide) Color.LightGray else WarningAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("PRIVACY", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text(if (isPublicRide) "Public Ride" else "Invite Only", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (isPublicRide) "Public Ride" else "Invite Only",
+                        color = if (isPublicRide) Color.White else WarningAmber,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -239,22 +257,45 @@ fun StartRideScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(SurfaceColor)
+                .border(
+                    width = if (!isPublicRide) 1.dp else 0.dp,
+                    color = if (!isPublicRide) WarningAmber.copy(alpha = 0.4f) else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp)
+                )
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("RIDE VISIBILITY", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text(if (isPublicRide) "Anyone with Ride ID can join" else "Only invited members can join", color = Color.White, fontSize = 12.sp)
-            }
-            Switch(
-                checked = isPublicRide,
-                onCheckedChange = { isPublicRide = it },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = BrightNeonGreen,
-                    checkedTrackColor = BrightNeonGreen.copy(alpha = 0.5f)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    if (isPublicRide) "Anyone with Ride ID can join"
+                    else "Only invited members can join",
+                    color = if (isPublicRide) Color.White else WarningAmber,
+                    fontSize = 12.sp
                 )
-            )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (isPublicRide) "PUBLIC" else "PRIVATE",
+                    color = if (isPublicRide) BrightNeonGreen else WarningAmber,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = isPublicRide,
+                    onCheckedChange = { isPublicRide = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = BrightNeonGreen,
+                        checkedTrackColor = BrightNeonGreen.copy(alpha = 0.5f),
+                        uncheckedThumbColor = WarningAmber,
+                        uncheckedTrackColor = WarningAmber.copy(alpha = 0.4f)
+                    )
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(32.dp))
