@@ -15,11 +15,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -55,7 +50,6 @@ fun StartRideScreen(
     var destination by rememberSaveable { mutableStateOf("") }
     var destLat by rememberSaveable { mutableDoubleStateOf(0.0) }
     var destLng by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var newMemberInput by rememberSaveable { mutableStateOf("") }
     // Use remember (not rememberSaveable) — Waypoint is not Parcelable (Firebase needs plain data class)
     var invitedMembers by remember { mutableStateOf(emptyList<String>()) }
     var waypoints by remember { mutableStateOf(emptyList<com.rideconnect.app.models.Waypoint>()) }
@@ -76,7 +70,8 @@ fun StartRideScreen(
                 destLng = selectedLng
             }
         } else if (locationTarget?.startsWith("waypoint_") == true) {
-            val name = navBackStackEntry?.savedStateHandle?.get<String>("waypoint_name") ?: "Stop"
+            val backStack = navBackStackEntry
+            val name = backStack?.savedStateHandle?.get<String>("waypoint_name") ?: "Stop"
             selectedLocation?.let {
                 waypoints = waypoints + com.rideconnect.app.models.Waypoint(
                     id = "WP_${System.currentTimeMillis()}",
@@ -86,8 +81,8 @@ fun StartRideScreen(
                     lng = selectedLng
                 )
                 // Clear the state handle so it doesn't trigger again on rotation
-                navBackStackEntry?.savedStateHandle?.remove<String>("selected_location")
-                navBackStackEntry?.savedStateHandle?.remove<String>("location_target")
+                backStack?.savedStateHandle?.remove<String>("selected_location")
+                backStack?.savedStateHandle?.remove<String>("location_target")
             }
         }
     }
