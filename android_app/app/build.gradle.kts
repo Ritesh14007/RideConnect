@@ -18,9 +18,9 @@ val googleMapsApiKey = secretsProperties.getProperty("GOOGLE_MAPS_API_KEY")
     ?: (project.findProperty("GOOGLE_MAPS_API_KEY") as String?)
     ?: "YOUR_GOOGLE_MAPS_API_KEY"
 
-val releaseStoreFile = keystoreProperties["storeFile"] as String? ?: "release-keystore.jks"
-val releaseStorePassword = keystoreProperties["storePassword"] as String? ?: "RideConnect123!"
-val releaseKeyAlias = keystoreProperties["keyAlias"] as String? ?: "rideconnect"
+val releaseStoreFile = keystoreProperties["storeFile"] as String? ?: ""
+val releaseStorePassword = keystoreProperties["storePassword"] as String? ?: ""
+val releaseKeyAlias = keystoreProperties["keyAlias"] as String? ?: ""
 val releaseKeyPassword = keystoreProperties["keyPassword"] as String? ?: releaseStorePassword
 
 plugins {

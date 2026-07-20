@@ -14,6 +14,7 @@ Thumbs.db
 
 ## Secrets
 **/secrets.properties
+**/keystore.properties
 **/*.jks
 **/*.keystore
 **/google-services.json
