@@ -19,11 +19,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.libraries.places.api.Places
-import com.google.android.libraries.places.api.model.AutocompletePrediction
-import com.google.android.libraries.places.api.model.Place
-import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest
-import com.google.android.libraries.places.api.net.FetchPlaceRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
+import java.net.URLEncoder
+
+private data class PhotonResult(
+    val name: String,
+    val secondaryText: String,
+    val latitude: Double,
+    val longitude: Double
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,26 +40,45 @@ fun LocationSearchScreen(
     onLocationSelected: (String, Double, Double) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val placesClient = remember { Places.createClient(context) }
-
     var query by remember { mutableStateOf("") }
-    var predictions by remember { mutableStateOf<List<AutocompletePrediction>>(emptyList()) }
+    var predictions by remember { mutableStateOf<List<PhotonResult>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(query) {
         if (query.length > 2) {
-            val request = FindAutocompletePredictionsRequest.builder()
-                .setQuery(query)
-                .build()
-            placesClient.findAutocompletePredictions(request)
-                .addOnSuccessListener { response ->
-                    predictions = response.autocompletePredictions
-                    errorMessage = null
+            delay(350)
+            predictions = withContext(Dispatchers.IO) {
+                try {
+                    val encoded = URLEncoder.encode(query, "UTF-8")
+                    val json = JSONObject(URL("https://photon.komoot.io/api/?q=$encoded&limit=8").readText())
+                    val features = json.optJSONArray("features") ?: JSONArray()
+                    buildList {
+                        for (i in 0 until features.length()) {
+                            val feature = features.getJSONObject(i)
+                            val properties = feature.optJSONObject("properties") ?: JSONObject()
+                            val coordinates = feature.getJSONObject("geometry").getJSONArray("coordinates")
+                            val name = properties.optString("name").ifBlank { properties.optString("street") }
+                            val city = properties.optString("city")
+                            val country = properties.optString("country")
+                            val secondary = listOf(city, country).filter { it.isNotBlank() }.joinToString(", ")
+                            if (name.isNotBlank()) {
+                                add(
+                                    PhotonResult(
+                                        name = name,
+                                        secondaryText = secondary,
+                                        latitude = coordinates.getDouble(1),
+                                        longitude = coordinates.getDouble(0)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    errorMessage = "Location search failed"
+                    emptyList()
                 }
-                .addOnFailureListener { exception ->
-                    errorMessage = exception.localizedMessage ?: "Search failed. Check your API key and billing."
-                }
+            }
+            errorMessage = null
         } else {
             predictions = emptyList()
             errorMessage = null
@@ -127,20 +155,10 @@ fun LocationSearchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val placeFields = listOf(Place.Field.ID, Place.Field.NAME, Place.Field.LAT_LNG, Place.Field.ADDRESS)
-                            val request = FetchPlaceRequest.builder(prediction.placeId, placeFields).build()
-                            placesClient.fetchPlace(request)
-                                .addOnSuccessListener { response ->
-                                    val place = response.place
-                                    val latLng = place.latLng
-                                    if (latLng != null) {
-                                        onLocationSelected(
-                                            place.address ?: place.name ?: prediction.getFullText(null).toString(),
-                                            latLng.latitude,
-                                            latLng.longitude
-                                        )
-                                    }
-                                }
+                            val label = listOf(prediction.name, prediction.secondaryText)
+                                .filter { it.isNotBlank() }
+                                .joinToString(", ")
+                            onLocationSelected(label, prediction.latitude, prediction.longitude)
                         }
                         .padding(vertical = 12.dp, horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -149,13 +167,13 @@ fun LocationSearchScreen(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
-                            prediction.getPrimaryText(null).toString(),
+                            prediction.name,
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            prediction.getSecondaryText(null).toString(),
+                            prediction.secondaryText,
                             color = Color.Gray,
                             fontSize = 12.sp
                         )

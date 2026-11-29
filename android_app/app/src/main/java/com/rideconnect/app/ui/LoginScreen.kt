@@ -141,6 +141,7 @@ fun LoginScreen(
                         onBackToLogin = {
                             isAwaitingEmailVerification = false
                             isLoginMode = true
+                            authViewModel.signOut()
                             authViewModel.resetState()
                         }
                     )

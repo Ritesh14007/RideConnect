@@ -35,14 +35,43 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.*
-import com.google.maps.android.compose.*
+import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.gms.maps.model.LatLng
+import com.mapbox.maps.MapView
+import com.mapbox.maps.Style
+import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.gestures.OnMoveListener
+import com.mapbox.maps.plugin.gestures.OnScaleListener
+import com.mapbox.android.gestures.MoveGestureDetector
+import com.mapbox.android.gestures.StandardScaleGestureDetector
+import com.mapbox.maps.plugin.animation.camera
+import com.mapbox.maps.plugin.animation.MapAnimationOptions
+import com.mapbox.geojson.Point
+import com.mapbox.geojson.LineString
+import com.mapbox.geojson.Feature
+import com.mapbox.geojson.FeatureCollection
+import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
+import com.mapbox.maps.extension.style.layers.generated.lineLayer
+import com.mapbox.maps.extension.style.layers.generated.symbolLayer
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
+import com.mapbox.maps.extension.style.layers.properties.generated.LineCap
+import com.mapbox.maps.extension.style.layers.properties.generated.LineJoin
+import com.mapbox.maps.extension.style.layers.properties.generated.IconRotationAlignment
+import com.mapbox.maps.extension.style.sources.getSource
+import com.mapbox.maps.extension.style.layers.getLayer
+import com.mapbox.maps.extension.style.sources.addSource
+import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.expressions.generated.Expression.Companion.get
 import com.rideconnect.app.R
 import com.rideconnect.app.models.Rider
 import com.rideconnect.app.ui.theme.*
@@ -63,22 +92,6 @@ private val riderPalette = listOf(
     WarningAmber,
     TextOnSurfaceVariant
 )
-
-// Day Mode Style
-private val DayMapStyle = "[" +
-    "  { \"featureType\": \"water\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#c9c9c9\" } ] }," +
-    "  { \"featureType\": \"landscape\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#f5f5f5\" } ] }" +
-    "]"
-
-// Night Mode Style
-private val NightMapStyle = "[" +
-    "  { \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#111215\" } ] }," +
-    "  { \"elementType\": \"labels.text.stroke\", \"stylers\": [ { \"color\": \"#111215\" } ] }," +
-    "  { \"elementType\": \"labels.text.fill\", \"stylers\": [ { \"color\": \"#FF7A3D\" }, { \"weight\": 0.1 } ] }," +
-    "  { \"featureType\": \"road\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#222329\" } ] }," +
-    "  { \"featureType\": \"road.highway\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#292A30\" } ] }," +
-    "  { \"featureType\": \"water\", \"elementType\": \"geometry\", \"stylers\": [ { \"color\": \"#0D1117\" } ] }" +
-    "]"
 
 private fun initials(name: String): String {
     val parts = name.trim().split(" ").filter { it.isNotEmpty() }
@@ -127,7 +140,6 @@ private fun launchDialer(context: Context, rider: Rider) {
     }
 }
 
-
 private fun formatDuration(millis: Long): String {
     val hours = TimeUnit.MILLISECONDS.toHours(millis)
     val minutes = TimeUnit.MILLISECONDS.toMinutes(millis) % 60
@@ -146,172 +158,332 @@ private fun calculateDistance(loc1: LatLng?, loc2: LatLng): Float {
     return results[0] / 1000f // to km
 }
 
-private fun createMarkerIcon(color: Color, isSos: Boolean): BitmapDescriptor {
-    val size = if (isSos) 80 else 60
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
+private fun loadAndCleanBikeBitmap(context: Context, resId: Int, sizePx: Int = 72): Bitmap? {
+    val drawable = androidx.core.content.ContextCompat.getDrawable(context, resId) ?: return null
+    val srcBitmap = Bitmap.createBitmap(
+        drawable.intrinsicWidth.takeIf { it > 0 } ?: 128,
+        drawable.intrinsicHeight.takeIf { it > 0 } ?: 128,
+        Bitmap.Config.ARGB_8888
+    )
+    val canvas = Canvas(srcBitmap)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
 
+    val scaled = Bitmap.createScaledBitmap(srcBitmap, sizePx, sizePx, true)
+    if (srcBitmap != scaled && !srcBitmap.isRecycled) {
+        srcBitmap.recycle()
+    }
+
+    val width = scaled.width
+    val height = scaled.height
+    val pixels = IntArray(width * height)
+    scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+
+    for (i in pixels.indices) {
+        val p = pixels[i]
+        val r = (p shr 16) and 0xff
+        val g = (p shr 8) and 0xff
+        val b = p and 0xff
+        if (r < 25 && g < 25 && b < 25) {
+            pixels[i] = 0 // Transparent
+        }
+    }
+
+    val finalBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    finalBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    if (scaled != finalBitmap && !scaled.isRecycled) {
+        scaled.recycle()
+    }
+    return finalBitmap
+}
+
+private fun createMarkerBitmap(color: Color, sizePx: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
     val paint = Paint().apply {
         this.color = color.toArgb()
         style = Paint.Style.FILL
         isAntiAlias = true
     }
-    canvas.drawCircle(size / 2f, size / 2f, size / 4f, paint)
-
+    canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 3f, paint)
     paint.apply {
         this.color = android.graphics.Color.WHITE
         style = Paint.Style.STROKE
-        strokeWidth = if (isSos) 6f else 4f
+        strokeWidth = 4f
     }
-    canvas.drawCircle(size / 2f, size / 2f, size / 4f, paint)
-
-    return BitmapDescriptorFactory.fromBitmap(bitmap)
+    canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 3f, paint)
+    return bitmap
 }
 
-private fun createBikeMarkerIcon(context: Context, color: Color, isSos: Boolean): BitmapDescriptor {
-    val density = context.resources.displayMetrics.density
-    val markerWidth = ((if (isSos) 58 else 48) * density).toInt()
-    val markerHeight = ((if (isSos) 78 else 64) * density).toInt()
-    val bitmap = Bitmap.createBitmap(markerWidth, markerHeight, Bitmap.Config.ARGB_8888)
+/** Waypoint dot (white center with navy blue border, matching Google Maps navigation) */
+private fun createWaypointDotBitmap(sizePx: Int = 32): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val center = sizePx / 2f
+    val radius = sizePx * 0.38f
+
+    // Outer border (Dark Navy Blue)
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#0D47A1")
+        style = Paint.Style.STROKE
+        strokeWidth = sizePx * 0.14f
+    }
+    // Inner fill (White)
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
         style = Paint.Style.FILL
-        this.color = color.copy(alpha = if (isSos) 0.34f else 0.22f).toArgb()
     }
-
-    canvas.drawOval(
-        RectF(
-            markerWidth * 0.12f,
-            markerHeight * 0.18f,
-            markerWidth * 0.88f,
-            markerHeight * 0.86f
-        ),
-        paint
-    )
-
-    if (isSos) {
-        paint.apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 4f * density
-            this.color = ErrorRed.toArgb()
-        }
-        canvas.drawOval(
-            RectF(
-                markerWidth * 0.08f,
-                markerHeight * 0.14f,
-                markerWidth * 0.92f,
-                markerHeight * 0.90f
-            ),
-            paint
-        )
-    }
-
-    val vehicle = BitmapFactory.decodeResource(context.resources, R.drawable.map_vehicle_marker)
-        ?: return createMarkerIcon(color, isSos)
-    val maxVehicleHeight = (markerHeight * 0.94f).toInt()
-    val maxVehicleWidth = (markerWidth * 0.78f).toInt()
-    val vehicleScale = minOf(
-        maxVehicleWidth / vehicle.width.toFloat(),
-        maxVehicleHeight / vehicle.height.toFloat()
-    )
-    val vehicleWidth = (vehicle.width * vehicleScale).toInt()
-    val vehicleHeight = (vehicle.height * vehicleScale).toInt()
-    val left = (markerWidth - vehicleWidth) / 2
-    val top = (markerHeight - vehicleHeight) / 2
-    canvas.drawBitmap(
-        vehicle,
-        null,
-        Rect(left, top, left + vehicleWidth, top + vehicleHeight),
-        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    )
-    if (!vehicle.isRecycled) {
-        vehicle.recycle()
-    }
-
-    return BitmapDescriptorFactory.fromBitmap(bitmap)
+    canvas.drawCircle(center, center, radius, fillPaint)
+    canvas.drawCircle(center, center, radius, borderPaint)
+    return bitmap
 }
 
-/** Fetch a route polyline from Google Directions API */
-private suspend fun fetchRoutePolyline(
+/** Prominent Destination Pin (Red circle with white border & white center) */
+private fun createDestinationPinBitmap(sizePx: Int = 48): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val center = sizePx / 2f
+    val outerRadius = sizePx * 0.40f
+    val innerRadius = sizePx * 0.16f
+
+    // Red fill
+    val redPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#EA4335")
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(center, center, outerRadius, redPaint)
+
+    // White border
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = sizePx * 0.08f
+    }
+    canvas.drawCircle(center, center, outerRadius, borderPaint)
+
+    // White inner dot
+    val whiteDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(center, center, innerRadius, whiteDotPaint)
+
+    return bitmap
+}
+
+/** Fetch turn-by-turn routing coordinates via Mapbox Directions API with OSRM fallback */
+private suspend fun fetchRouteData(
     origin: LatLng,
     destLat: Double,
     destLng: Double,
-    waypoints: List<com.rideconnect.app.models.Waypoint>,
-    apiKey: String
+    waypoints: List<com.rideconnect.app.models.Waypoint>
 ): List<LatLng> = withContext(Dispatchers.IO) {
     try {
-        val waypointsParam = if (waypoints.isNotEmpty()) {
-            "&waypoints=" + waypoints.joinToString("|") {
-                String.format(java.util.Locale.US, "%.6f,%.6f", it.lat, it.lng)
+        val coordsList = mutableListOf<LatLng>()
+        coordsList.add(origin)
+        waypoints.forEach { coordsList.add(LatLng(it.lat, it.lng)) }
+        coordsList.add(LatLng(destLat, destLng))
+
+        val coordsString = coordsList.joinToString(";") { "${it.longitude},${it.latitude}" }
+        val token = com.mapbox.common.MapboxOptions.accessToken
+
+        val urlsToTry = buildList {
+            if (token.startsWith("pk.")) {
+                add("https://api.mapbox.com/directions/v5/mapbox/driving/$coordsString?geometries=geojson&overview=full&access_token=$token")
             }
-        } else ""
-
-        val originStr = String.format(java.util.Locale.US, "%.6f,%.6f", origin.latitude, origin.longitude)
-        val destStr = String.format(java.util.Locale.US, "%.6f,%.6f", destLat, destLng)
-
-        val urlString = "https://maps.googleapis.com/maps/api/directions/json?" +
-                "origin=$originStr" +
-                "&destination=$destStr" +
-                waypointsParam +
-                "&mode=driving" +
-                "&avoid=ferries" +
-                "&key=$apiKey"
-
-        val response = URL(urlString).readText()
-        val json = JSONObject(response)
-
-        if (json.getString("status") != "OK") {
-            return@withContext emptyList()
+            add("https://router.project-osrm.org/route/v1/driving/$coordsString?overview=full&geometries=geojson&steps=true")
         }
 
-        val routes = json.getJSONArray("routes")
-        if (routes.length() == 0) return@withContext emptyList()
-
-        val points = routes.getJSONObject(0)
-            .getJSONObject("overview_polyline")
-            .getString("points")
-
-        val decoded = decodePolyline(points)
-
-        // Only return if we have at least 2 points to avoid weird single-point lines
-        if (decoded.size < 2) return@withContext emptyList()
-
-        return@withContext decoded
+        for (urlString in urlsToTry) {
+            try {
+                val conn = (URL(urlString).openConnection() as java.net.HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "RideConnect-Android/1.0")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                if (conn.responseCode == 200) {
+                    val response = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(response)
+                    val routes = json.optJSONArray("routes")
+                    if (routes != null && routes.length() > 0) {
+                        val route = routes.getJSONObject(0)
+                        val geometry = route.getJSONObject("geometry")
+                        val coordinates = geometry.getJSONArray("coordinates")
+                        val points = mutableListOf<LatLng>()
+                        for (i in 0 until coordinates.length()) {
+                            val pt = coordinates.getJSONArray(i)
+                            points.add(LatLng(pt.getDouble(1), pt.getDouble(0)))
+                        }
+                        if (points.size >= 2) {
+                            return@withContext points
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MapScreen", "Failed route attempt: $urlString", e)
+            }
+        }
+        emptyList()
     } catch (e: Exception) {
+        android.util.Log.e("MapScreen", "Error in fetchRouteData", e)
         emptyList()
     }
 }
 
-/** Decode Google's encoded polyline format */
-private fun decodePolyline(encoded: String): List<LatLng> {
-    val poly = mutableListOf<LatLng>()
-    var index = 0
-    val len = encoded.length
-    var lat = 0
-    var lng = 0
-    while (index < len) {
-        var b: Int
-        var shift = 0
-        var result = 0
-        do {
-            b = encoded[index++].code - 63
-            result = result or ((b and 0x1f) shl shift)
-            shift += 5
-        } while (b >= 0x20)
-        val dlat = if (result and 1 != 0) (result shr 1).inv() else result shr 1
-        lat += dlat
-        shift = 0
-        result = 0
-        do {
-            b = encoded[index++].code - 63
-            result = result or ((b and 0x1f) shl shift)
-            shift += 5
-        } while (b >= 0x20)
-        val dlng = if (result and 1 != 0) (result shr 1).inv() else result shr 1
-        lng += dlng
-        poly.add(LatLng(lat / 1e5, lng / 1e5))
+private fun updateMapData(
+    style: Style,
+    routePoints: List<LatLng>,
+    destLat: Double,
+    destLng: Double,
+    waypoints: List<com.rideconnect.app.models.Waypoint>,
+    riders: List<Rider>,
+    myId: String
+) {
+    // 1. Route (Safe handling with FeatureCollection fallback to avoid LineString crash)
+    val routeSource = style.getSourceAs<GeoJsonSource>("route-source")
+    if (routePoints.size >= 2) {
+        val lineString = LineString.fromLngLats(routePoints.map { Point.fromLngLat(it.longitude, it.latitude) })
+        routeSource?.feature(Feature.fromGeometry(lineString))
+    } else {
+        routeSource?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
     }
-    return poly
+
+    // 2. Destination
+    val destSource = style.getSourceAs<GeoJsonSource>("dest-source")
+    if (destLat != 0.0 && destLng != 0.0) {
+        val destPoint = Point.fromLngLat(destLng, destLat)
+        destSource?.feature(Feature.fromGeometry(destPoint))
+    } else {
+        destSource?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
+    }
+
+    // 3. Waypoints
+    val waypointsSource = style.getSourceAs<GeoJsonSource>("waypoints-source")
+    val waypointFeatures = waypoints.map { wp ->
+        Feature.fromGeometry(Point.fromLngLat(wp.lng, wp.lat)).apply {
+            addStringProperty("name", wp.name)
+            addBooleanProperty("isReached", wp.isReached)
+        }
+    }
+    waypointsSource?.featureCollection(FeatureCollection.fromFeatures(waypointFeatures))
+
+    // 4. Riders
+    val ridersSource = style.getSourceAs<GeoJsonSource>("riders-source")
+    val riderFeatures = riders.map { rider ->
+        Feature.fromGeometry(Point.fromLngLat(rider.lng, rider.lat)).apply {
+            addStringProperty("name", rider.name)
+            addNumberProperty("bearing", rider.bearing.toDouble())
+            addStringProperty("status", riderStatus(rider))
+            addBooleanProperty("isMe", rider.id == myId)
+            addBooleanProperty("isSos", rider.isSos)
+        }
+    }
+    ridersSource?.featureCollection(FeatureCollection.fromFeatures(riderFeatures))
+}
+
+private fun setupMapStyle(context: Context, style: Style) {
+    // 1. Add images for icons
+    val vehicleBitmap = loadAndCleanBikeBitmap(context, R.drawable.map_vehicle_marker, 72)
+    if (vehicleBitmap != null) {
+        style.addImage("vehicle-icon", vehicleBitmap)
+    }
+    val destBitmap = createDestinationPinBitmap(48)
+    style.addImage("dest-icon", destBitmap)
+    val waypointBitmap = createWaypointDotBitmap(32)
+    style.addImage("waypoint-icon", waypointBitmap)
+
+    // 2. Add Route Source & LineLayers (Google Maps Navigation Blue styling)
+    if (style.getSource("route-source") == null) {
+        style.addSource(
+            geoJsonSource("route-source") {
+                featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            }
+        )
+    }
+    // Route Casing (Darker Navy Blue outline)
+    if (style.getLayer("route-casing-layer") == null) {
+        style.addLayer(
+            lineLayer("route-casing-layer", "route-source") {
+                lineColor(android.graphics.Color.parseColor("#0D47A1"))
+                lineWidth(10.0)
+                lineCap(LineCap.ROUND)
+                lineJoin(LineJoin.ROUND)
+            }
+        )
+    }
+    // Route Core (Vibrant Navigation Blue #2979FF)
+    if (style.getLayer("route-layer") == null) {
+        style.addLayer(
+            lineLayer("route-layer", "route-source") {
+                lineColor(android.graphics.Color.parseColor("#2979FF"))
+                lineWidth(6.0)
+                lineCap(LineCap.ROUND)
+                lineJoin(LineJoin.ROUND)
+            }
+        )
+    }
+
+    // 3. Add Destination Source & SymbolLayer
+    if (style.getSource("dest-source") == null) {
+        style.addSource(
+            geoJsonSource("dest-source") {
+                featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            }
+        )
+    }
+    if (style.getLayer("dest-layer") == null) {
+        style.addLayer(
+            symbolLayer("dest-layer", "dest-source") {
+                iconImage("dest-icon")
+                iconAllowOverlap(true)
+                iconIgnorePlacement(true)
+            }
+        )
+    }
+
+    // 4. Add Waypoints Source & SymbolLayer
+    if (style.getSource("waypoints-source") == null) {
+        style.addSource(
+            geoJsonSource("waypoints-source") {
+                featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            }
+        )
+    }
+    if (style.getLayer("waypoints-layer") == null) {
+        style.addLayer(
+            symbolLayer("waypoints-layer", "waypoints-source") {
+                iconImage("waypoint-icon")
+                iconAllowOverlap(true)
+                iconIgnorePlacement(true)
+                textField(get("name"))
+                textSize(11.0)
+                textColor(android.graphics.Color.WHITE)
+                textHaloColor(android.graphics.Color.BLACK)
+                textHaloWidth(2.0)
+                textOffset(listOf(0.0, 1.4))
+            }
+        )
+    }
+
+    // 5. Add Riders Source & SymbolLayer
+    if (style.getSource("riders-source") == null) {
+        style.addSource(
+            geoJsonSource("riders-source") {
+                featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            }
+        )
+    }
+    if (style.getLayer("riders-layer") == null) {
+        style.addLayer(
+            symbolLayer("riders-layer", "riders-source") {
+                iconImage("vehicle-icon")
+                iconRotate(get("bearing"))
+                iconRotationAlignment(IconRotationAlignment.MAP)
+                iconAllowOverlap(true)
+                iconIgnorePlacement(true)
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -339,39 +511,137 @@ fun MapScreen(
     // Route polyline state
     var routePoints by remember { mutableStateOf<List<LatLng>>(emptyList()) }
     var lastRouteFetchLocation by remember { mutableStateOf<LatLng?>(null) }
-    val apiKey = context.getString(R.string.google_maps_key)
 
-    // Fetch route whenever we have a destination and current location
+    // Fetch route via OSRM fetchRouteData
     LaunchedEffect(currentLocation, destLat, destLng, waypoints) {
         val loc = currentLocation
         if (loc != null && destLat != 0.0 && destLng != 0.0) {
-            // Only re-fetch if we've moved more than 50 meters or if we don't have a route yet
             val distMoved = lastRouteFetchLocation?.let {
-                calculateDistance(it, loc) * 1000f // to meters
+                calculateDistance(it, loc) * 1000f
             } ?: 100f
 
             if (routePoints.isEmpty() || distMoved > 50f) {
-                routePoints = fetchRoutePolyline(loc, destLat, destLng, waypoints, apiKey)
+                routePoints = fetchRouteData(loc, destLat, destLng, waypoints)
                 lastRouteFetchLocation = loc
             }
         }
     }
 
-    val defaultLatLng = remember { LatLng(20.5937, 78.9629) } // Center of India
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(currentLocation ?: defaultLatLng, 15f)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val mapView = remember {
+        MapView(context)
     }
 
-    // Handle Follow Mode logic
-    LaunchedEffect(currentLocation, riders, followMode) {
+    var isAutoFollowEnabled by remember { mutableStateOf(true) }
+
+    val moveListener = remember {
+        object : OnMoveListener {
+            override fun onMoveBegin(detector: MoveGestureDetector) {
+                isAutoFollowEnabled = false
+            }
+            override fun onMove(detector: MoveGestureDetector): Boolean = false
+            override fun onMoveEnd(detector: MoveGestureDetector) {}
+        }
+    }
+
+    val scaleListener = remember {
+        object : OnScaleListener {
+            override fun onScaleBegin(detector: StandardScaleGestureDetector) {
+                isAutoFollowEnabled = false
+            }
+            override fun onScale(detector: StandardScaleGestureDetector) {}
+            override fun onScaleEnd(detector: StandardScaleGestureDetector) {}
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        mapView.gestures.addOnMoveListener(moveListener)
+        mapView.gestures.addOnScaleListener(scaleListener)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.gestures.removeOnMoveListener(moveListener)
+            mapView.gestures.removeOnScaleListener(scaleListener)
+            mapView.onDestroy()
+        }
+    }
+
+    // Load Mapbox style when isDayMode changes (Style.DARK for night theme, Style.LIGHT for day theme)
+    LaunchedEffect(isDayMode) {
+        val styleUri = if (isDayMode) Style.LIGHT else Style.DARK
+        mapView.mapboxMap.loadStyle(styleUri) { style ->
+            setupMapStyle(context, style)
+            updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId)
+        }
+    }
+
+    // Update map data whenever routePoints, destLat, destLng, waypoints, or riders change
+    LaunchedEffect(routePoints, destLat, destLng, waypoints, riders) {
+        mapView.mapboxMap.getStyle { style ->
+            if (style != null) {
+                updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId)
+            }
+        }
+    }
+
+    val currentRider = riders.firstOrNull { it.id == viewModel.riderId }
+    val leaderRider = riders.firstOrNull()
+
+    // Handle camera animation with 3D tilted navigation perspective
+    LaunchedEffect(currentLocation, riders, followMode, isAutoFollowEnabled) {
+        if (!isAutoFollowEnabled) return@LaunchedEffect
+
         val targetLoc = when (followMode) {
             FollowMode.FOLLOW_ME -> currentLocation
-            FollowMode.FOLLOW_LEADER -> riders.firstOrNull()?.let { LatLng(it.lat, it.lng) }
+            FollowMode.FOLLOW_LEADER -> leaderRider?.let { LatLng(it.lat, it.lng) }
+        }
+        val targetBearing = when (followMode) {
+            FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
+            FollowMode.FOLLOW_LEADER -> leaderRider?.bearing?.toDouble() ?: 0.0
         }
         if (targetLoc != null) {
-            cameraPositionState.animate(
-                CameraUpdateFactory.newLatLngZoom(targetLoc, 16f),
-                1000
+            mapView.mapboxMap.setCamera(
+                CameraOptions.Builder()
+                    .center(Point.fromLngLat(targetLoc.longitude, targetLoc.latitude))
+                    .zoom(16.5)
+                    .pitch(52.0) // 3D navigation tilt looking forward from rear
+                    .bearing(targetBearing) // Heading up
+                    .build()
+            )
+        }
+    }
+
+    val onResumeTracking = {
+        isAutoFollowEnabled = true
+        val targetLoc = when (followMode) {
+            FollowMode.FOLLOW_ME -> currentLocation
+            FollowMode.FOLLOW_LEADER -> leaderRider?.let { LatLng(it.lat, it.lng) }
+        }
+        val targetBearing = when (followMode) {
+            FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
+            FollowMode.FOLLOW_LEADER -> leaderRider?.bearing?.toDouble() ?: 0.0
+        }
+        if (targetLoc != null) {
+            mapView.camera.flyTo(
+                CameraOptions.Builder()
+                    .center(Point.fromLngLat(targetLoc.longitude, targetLoc.latitude))
+                    .zoom(16.5)
+                    .pitch(52.0)
+                    .bearing(targetBearing)
+                    .build(),
+                MapAnimationOptions.mapAnimationOptions {
+                    duration(1000L)
+                }
             )
         }
     }
@@ -407,58 +677,11 @@ fun MapScreen(
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize().background(DarkBackground).padding(paddingValues)) {
 
-        // ── MAP ──────────────────────────────────────────────────────────────
-        GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            properties = MapProperties(
-                isTrafficEnabled = false,
-                mapStyleOptions = MapStyleOptions(if (isDayMode) DayMapStyle else NightMapStyle)
-            ),
-            uiSettings = MapUiSettings(
-                zoomControlsEnabled = false,
-                mapToolbarEnabled = false,
-                myLocationButtonEnabled = false
-            )
-        ) {
-            // ── ROUTE POLYLINE ─────────────────────────────────────────────
-            if (routePoints.isNotEmpty()) {
-                Polyline(
-                    points = routePoints,
-                    color = BrightNeonGreen.copy(alpha = 0.2f),
-                    width = 25f
-                )
-                Polyline(
-                    points = routePoints,
-                    color = BrightNeonGreen,
-                    width = 8f
-                )
-            }
-
-            // ── RIDER MARKERS ──────────────────────────────────────────────
-            riders.forEach { rider ->
-                val status = riderStatus(rider)
-                val color  = statusColor(status)
-                val isMe   = rider.id == viewModel.riderId
-                val markerIcon = remember(context, status, isMe, rider.isSos) {
-                    createBikeMarkerIcon(context, if (isMe) NeonBlue else color, rider.isSos)
-                }
-
-                Marker(
-                    state = rememberMarkerState(key = rider.id, position = LatLng(rider.lat, rider.lng)),
-                    title = if (isMe) "YOU" else rider.name,
-                    snippet = status,
-                    icon = markerIcon,
-                    rotation = rider.bearing.toFloat(),
-                    flat = true,
-                    anchor = Offset(0.5f, 0.5f),
-                    onClick = {
-                        selectedRider = rider
-                        false
-                    }
-                )
-            }
-        }
+        // ── MAP (Mapbox MapView inside AndroidView) ──────────────────────────
+        AndroidView(
+            factory = { mapView },
+            modifier = Modifier.fillMaxSize()
+        )
 
         // ── TOP BAR (Ride Info) ──────────────────────────────────────────
         Card(
@@ -620,7 +843,42 @@ fun MapScreen(
             ActionButton(Icons.Default.Warning, ErrorRed) { showSosConfirmation = true }
         }
 
-
+        // ── FOCUS RIDER FLOATING BUTTON (Visible when user pans / zooms away) ──
+        AnimatedVisibility(
+            visible = !isAutoFollowEnabled,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 20.dp, bottom = 20.dp)
+        ) {
+            Button(
+                onClick = onResumeTracking,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DarkBackground.copy(alpha = 0.94f),
+                    contentColor = BrightNeonGreen
+                ),
+                shape = RoundedCornerShape(24.dp),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, BrightNeonGreen),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Navigation,
+                    contentDescription = "Focus Rider",
+                    tint = BrightNeonGreen,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "FOCUS RIDER",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+            }
+        }
 
         // ── DIALOGS ───────────────────────────────────────────────────────
         if (showSosConfirmation) {
@@ -685,9 +943,9 @@ fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, color: C
         containerColor = color,
         contentColor = Color.Black,
         shape = CircleShape,
-        modifier = Modifier.size(56.dp) // Reduced from 64dp
+        modifier = Modifier.size(56.dp)
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) // Reduced from 32dp
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -706,7 +964,6 @@ fun FollowModeTab(text: String, isSelected: Boolean, onClick: () -> Unit) {
         Text(text, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
-
 
 @Composable
 fun RiderStatusPanel(

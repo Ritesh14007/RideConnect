@@ -76,7 +76,7 @@ fun HomeScreen(
         val distMult = if(isMetric) 1.0 else 0.621371
         val distLabel = if(isMetric) "KM" else "MI"
         val category = profile?.category ?: "AMATEUR"
-    val activeRideLabel = currentRideId ?: "No active ride"
+        val activeRideLabel = currentRideId ?: "No active ride"
 
         Text("WELCOME BACK,", color = Color.Gray, fontSize = 12.sp, letterSpacing = 1.sp)
         Text(displayName, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)

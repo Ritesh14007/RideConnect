@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import android.content.Intent
@@ -24,6 +26,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import org.json.JSONArray
+import org.json.JSONObject
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,12 +43,53 @@ import androidx.compose.ui.unit.sp
 import com.rideconnect.app.viewmodel.RideActionState
 import com.rideconnect.app.utils.LocationPermissionGate
 
+private val WaypointListSaver = Saver<MutableState<List<com.rideconnect.app.models.Waypoint>>, String>(
+    save = { state ->
+        val arr = JSONArray()
+        state.value.forEach { wp ->
+            arr.put(JSONObject().apply {
+                put("id", wp.id)
+                put("name", wp.name)
+                put("address", wp.address)
+                put("lat", wp.lat)
+                put("lng", wp.lng)
+                put("isReached", wp.isReached)
+            })
+        }
+        arr.toString()
+    },
+    restore = { jsonStr ->
+        val list = try {
+            val arr = JSONArray(jsonStr)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        com.rideconnect.app.models.Waypoint(
+                            id = obj.optString("id", "WP_$i"),
+                            name = obj.optString("name", "Stop"),
+                            address = obj.optString("address", ""),
+                            lat = obj.optDouble("lat", 0.0),
+                            lng = obj.optDouble("lng", 0.0),
+                            isReached = obj.optBoolean("isReached", false)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        mutableStateOf(list)
+    }
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StartRideScreen(
     rideActionState: RideActionState,
     currentLocation: com.google.android.gms.maps.model.LatLng? = null,
     onStart: (rideName: String, destination: String, destLat: Double, destLng: Double, invitedEmails: List<String>, waypoints: List<com.rideconnect.app.models.Waypoint>, isPublic: Boolean) -> Unit,
-    onNavigateToLocationSearch: (target: String) -> Unit = {},
+    onNavigateToLocationSearch: (target: String, waypointName: String?) -> Unit = { _, _ -> },
     onNavigateToMap: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -50,10 +98,15 @@ fun StartRideScreen(
     var destination by rememberSaveable { mutableStateOf("") }
     var destLat by rememberSaveable { mutableDoubleStateOf(0.0) }
     var destLng by rememberSaveable { mutableDoubleStateOf(0.0) }
-    // Use remember (not rememberSaveable) — Waypoint is not Parcelable (Firebase needs plain data class)
     var invitedMembers by remember { mutableStateOf(emptyList<String>()) }
-    var waypoints by remember { mutableStateOf(emptyList<com.rideconnect.app.models.Waypoint>()) }
+    var waypoints by rememberSaveable(saver = WaypointListSaver) { mutableStateOf(emptyList<com.rideconnect.app.models.Waypoint>()) }
     var isPublicRide by rememberSaveable { mutableStateOf(true) }
+
+    // Dialog state for stop category / purpose
+    val stopCategories = listOf("⛽ Fuel", "☕ Break", "🍽️ Lunch", "🥞 Breakfast", "📍 Regroup", "📸 Photo")
+    var showAddStopDialog by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("⛽ Fuel") }
+    var customStopName by remember { mutableStateOf("") }
 
     // Observe result from location search
     val navBackStackEntry = (androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current as? androidx.navigation.NavBackStackEntry)
@@ -68,13 +121,15 @@ fun StartRideScreen(
                 destination = it
                 destLat = selectedLat
                 destLng = selectedLng
+                navBackStackEntry?.savedStateHandle?.remove<String>("selected_location")
+                navBackStackEntry?.savedStateHandle?.remove<String>("location_target")
             }
         } else if (locationTarget?.startsWith("waypoint_") == true) {
             val backStack = navBackStackEntry
-            val name = backStack?.savedStateHandle?.get<String>("waypoint_name") ?: "Stop"
+            val name = backStack?.savedStateHandle?.get<String>("waypoint_name")?.ifBlank { "Stop" } ?: "Stop"
             selectedLocation?.let {
                 waypoints = waypoints + com.rideconnect.app.models.Waypoint(
-                    id = "WP_${System.currentTimeMillis()}",
+                    id = "WP_${System.currentTimeMillis()}_${waypoints.size + 1}",
                     name = name,
                     address = it,
                     lat = selectedLat,
@@ -83,6 +138,7 @@ fun StartRideScreen(
                 // Clear the state handle so it doesn't trigger again on rotation
                 backStack?.savedStateHandle?.remove<String>("selected_location")
                 backStack?.savedStateHandle?.remove<String>("location_target")
+                backStack?.savedStateHandle?.remove<String>("waypoint_name")
             }
         }
     }
@@ -145,7 +201,7 @@ fun StartRideScreen(
             value = rideName,
             onValueChange = { rideName = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("", color = Color.DarkGray) },
+            placeholder = { Text("e.g. Pune Ghats Sprint", color = Color.DarkGray) },
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = SurfaceContainerHigh,
                 unfocusedContainerColor = SurfaceContainerHigh,
@@ -168,7 +224,7 @@ fun StartRideScreen(
             onValueChange = { /* Read-only via search */ },
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onNavigateToLocationSearch("destination") },
+                .clickable { onNavigateToLocationSearch("destination", null) },
             placeholder = { Text("Search destination...", color = Color.DarkGray) },
             trailingIcon = { Icon(Icons.Default.Search, "Search", tint = Color.DarkGray) },
             enabled = false, // Disable typing, force click
@@ -181,6 +237,69 @@ fun StartRideScreen(
             shape = RoundedCornerShape(8.dp),
             singleLine = true
         )
+
+        // WAYPOINTS / STOPS LIST
+        if (waypoints.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("STOPS & WAYPOINTS (${waypoints.size})", color = BrightNeonGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                waypoints.forEachIndexed { index, wp ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceColor)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(BrightNeonGreen.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${index + 1}", color = BrightNeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(wp.name.ifBlank { "Stop ${index + 1}" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            if (wp.address.isNotBlank()) {
+                                Text(wp.address, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                        IconButton(
+                            onClick = { waypoints = waypoints.filterIndexed { i, _ -> i != index } },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove stop", tint = Color.Gray, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        // ADD STOP BUTTON
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(SurfaceContainerHigh)
+                .clickable {
+                    selectedCategory = "⛽ Fuel"
+                    customStopName = ""
+                    showAddStopDialog = true
+                }
+                .padding(vertical = 12.dp, horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add Stop", tint = BrightNeonGreen, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("ADD STOP / WAYPOINT", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+        }
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -437,6 +556,22 @@ fun StartRideScreen(
             }
         }
 
+        if (rideName.isBlank() || destination.isBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val missing = buildList {
+                if (rideName.isBlank()) add("ride name")
+                if (destination.isBlank()) add("destination")
+            }.joinToString(" and ")
+            Text(
+                "Enter a $missing to start ride",
+                color = WarningAmber.copy(alpha = 0.8f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
@@ -451,5 +586,98 @@ fun StartRideScreen(
         )
         }
         Spacer(modifier = Modifier.height(48.dp))
+    }
+
+    if (showAddStopDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddStopDialog = false },
+            containerColor = SurfaceColor,
+            title = {
+                Text(
+                    "ADD STOP / WAYPOINT",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "SELECT STOP PURPOSE",
+                        color = Color.LightGray,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(stopCategories) { cat ->
+                            val isSelected = (selectedCategory == cat && customStopName.isBlank())
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedCategory = cat
+                                    customStopName = ""
+                                },
+                                label = { Text(cat, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrightNeonGreen,
+                                    selectedLabelColor = Color.Black,
+                                    containerColor = SurfaceContainerHigh,
+                                    labelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        "OR CUSTOM NAME",
+                        color = Color.LightGray,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customStopName,
+                        onValueChange = { customStopName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("e.g. Indian Oil Pump / Cafe", color = Color.DarkGray, fontSize = 12.sp) },
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceContainerHigh,
+                            unfocusedContainerColor = SurfaceContainerHigh,
+                            focusedIndicatorColor = BrightNeonGreen,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalName = customStopName.trim().ifEmpty { selectedCategory }
+                        showAddStopDialog = false
+                        onNavigateToLocationSearch("waypoint_${waypoints.size + 1}", finalName)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrightNeonGreen)
+                ) {
+                    Text("CHOOSE LOCATION", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddStopDialog = false }) {
+                    Text("CANCEL", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+        )
     }
 }

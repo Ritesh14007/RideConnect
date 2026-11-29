@@ -52,7 +52,7 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file(releaseStoreFile)
+            storeFile = releaseStoreFile.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
             storePassword = releaseStorePassword
             keyAlias = releaseKeyAlias
             keyPassword = releaseKeyPassword
@@ -98,7 +98,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.7.5")
 
-    // Google Maps compose API
+    // Mapbox Maps SDK v11
+    implementation("com.mapbox.maps:android:11.5.0")
+
+    // Google Maps compose API (optional / legacy)
     implementation("com.google.maps.android:maps-compose:4.3.0")
     implementation("com.google.android.gms:play-services-maps:18.2.0")
 

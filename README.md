@@ -13,17 +13,17 @@ RideConnect is a rider group tracker app for live ride coordination, location sh
 2. Configure Firebase for Android:
    - Add your package `com.rideconnect.app`.
    - Download `google-services.json` and place it at `android_app/app/google-services.json`.
-3. Configure Mapbox secrets:
-   - Copy `android_app/secrets.properties.example` to `android_app/secrets.properties`.
-   - Set `MAPBOX_PUBLIC_ACCESS_TOKEN=...` with your public token (`pk...`).
-   - Set `MAPBOX_DOWNLOADS_TOKEN=...` with your secret downloads token (`sk...`) that has `DOWNLOADS:READ`.
-4. Sync Gradle files in Android Studio after adding tokens.
+3. No map API key is required:
+   - Map rendering uses OpenFreeMap.
+   - Place search uses Photon.
+   - Development routing uses the public OSRM server.
+4. Sync Gradle files in Android Studio.
 
 ## Security checklist before launch
 
 - Ensure `.gitignore` keeps `google-services.json`, `secrets.properties`, and keystore files out of git.
-- Rotate any previously exposed Google Maps key if you used one before.
-- Keep the Mapbox downloads token secret. It should only live in `secrets.properties` or your local Gradle properties.
+- Rotate any previously exposed Google Maps key.
+- If you later add a commercial routing or geocoding provider, keep server-side secrets outside the Android app.
 - Set strict Firebase Realtime Database rules:
   - Rules template is in `android_app/firebase.database.rules.json`.
 - In Firebase Console, deploy the rules (or use Firebase CLI).
@@ -38,18 +38,15 @@ RideConnect is a rider group tracker app for live ride coordination, location sh
 
 ## Notes
 
-- The app now uses Mapbox Compose instead of Google Maps Compose.
-- The app reads the Mapbox public token from a generated Android string resource backed by `secrets.properties`.
-- Do not hardcode API keys or secret download tokens in source files.
+- The app uses MapLibre Native instead of Google Maps Compose.
+- The app uses the public OpenFreeMap vector style: `https://tiles.openfreemap.org/styles/liberty`.
+- Do not hardcode API keys or secrets in source files.
 
 ## Launch checklist
 
 ### 1. Secrets and config
 
-- Confirm `android_app/secrets.properties` exists locally and is not committed.
 - Confirm `android_app/app/google-services.json` matches the Firebase project you will ship.
-- Confirm `MAPBOX_PUBLIC_ACCESS_TOKEN` and `MAPBOX_DOWNLOADS_TOKEN` are valid.
-- In Mapbox, make sure the secret downloads token has `DOWNLOADS:READ`.
 
 ### 2. Firebase deployment
 

@@ -142,8 +142,11 @@ fun MainScreen(
                     onStart = { name, dest, lat, lng, invites, waypoints, isPublic ->
                         rideViewModel.startRide(name, dest, lat, lng, invites, waypoints, isPublic)
                     },
-                    onNavigateToLocationSearch = { target ->
+                    onNavigateToLocationSearch = { target, wpName ->
                         bottomNavController.currentBackStackEntry?.savedStateHandle?.set("location_target", target)
+                        if (wpName != null) {
+                            bottomNavController.currentBackStackEntry?.savedStateHandle?.set("waypoint_name", wpName)
+                        }
                         bottomNavController.navigate("main_location_search")
                     },
                     onNavigateToMap = { bottomNavController.navigate("main_map") }
@@ -219,12 +222,16 @@ fun MainScreen(
             }
             composable("main_location_search") { backStackEntry ->
                 val target = bottomNavController.previousBackStackEntry?.savedStateHandle?.get<String>("location_target") ?: "origin"
+                val wpName = bottomNavController.previousBackStackEntry?.savedStateHandle?.get<String>("waypoint_name")
                 LocationSearchScreen(
                     onLocationSelected = { location, lat, lng ->
                         bottomNavController.previousBackStackEntry?.savedStateHandle?.set("selected_location", location)
                         bottomNavController.previousBackStackEntry?.savedStateHandle?.set("selected_lat", lat)
                         bottomNavController.previousBackStackEntry?.savedStateHandle?.set("selected_lng", lng)
                         bottomNavController.previousBackStackEntry?.savedStateHandle?.set("location_target", target)
+                        if (wpName != null) {
+                            bottomNavController.previousBackStackEntry?.savedStateHandle?.set("waypoint_name", wpName)
+                        }
                         bottomNavController.popBackStack()
                     },
                     onBack = { bottomNavController.popBackStack() }

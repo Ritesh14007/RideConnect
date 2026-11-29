@@ -185,7 +185,7 @@ fun RideConnectApp(
 
     val startDestination = when {
         initialOobCode != null -> "reset_password/$initialOobCode"
-        FirebaseAuth.getInstance().currentUser != null -> "main"
+        currentUser != null -> "main"
         else -> "login"
     }
 
