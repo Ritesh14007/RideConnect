@@ -13,34 +13,35 @@ RideConnect is a rider group tracker app for live ride coordination, location sh
 2. Configure Firebase for Android:
    - Add your package `com.rideconnect.app`.
    - Download `google-services.json` and place it at `android_app/app/google-services.json`.
-3. No map API key is required:
-   - Map rendering uses OpenFreeMap.
-   - Place search uses Photon.
-   - Development routing uses the public OSRM server.
-4. Sync Gradle files in Android Studio.
+3. Configure Mapbox:
+   - Add your Mapbox public access token (`pk...`) in `RideConnectApplication.kt` (or `secrets.properties`).
+   - Add your Mapbox secret downloads token (`sk...` with `DOWNLOADS:READ`) in `gradle.properties` / `secrets.properties`.
+4. Place search & routing:
+   - Place search uses Photon / Google Places.
+   - Live turn-by-turn routing uses public OSRM server.
+5. Sync Gradle files in Android Studio.
 
 ## Security checklist before launch
 
 - Ensure `.gitignore` keeps `google-services.json`, `secrets.properties`, and keystore files out of git.
-- Rotate any previously exposed Google Maps key.
 - If you later add a commercial routing or geocoding provider, keep server-side secrets outside the Android app.
 - Set strict Firebase Realtime Database rules:
   - Rules template is in `android_app/firebase.database.rules.json`.
 - In Firebase Console, deploy the rules (or use Firebase CLI).
 
-## Build and release checklist
+## Key Features
 
-- Increase `versionCode` and `versionName` in `android_app/app/build.gradle.kts`.
-- Add release signing config in Android Studio.
-- Build a release artifact (`AAB`) and test on at least 2 physical devices.
-- Validate permission flow (allow, deny, deny permanently).
-- Test network failure and Firebase auth failure flows.
+- **Mapbox v11 Live Navigation**: 3D tilted camera perspective (`pitch: 52°`), free pan/scale gestures, and an animated floating `"FOCUS RIDER"` re-centering button.
+- **Dual-Layer Route Display**: Google-Maps-style dual-layer navigation line with a navy blue casing (`#0D47A1`) and electric blue core (`#2979FF`).
+- **Multi-Stop Waypoints with Purpose Tags**: Ride leaders can add multiple sequential stops across navigation without overwriting, tagging each with purpose categories (`⛽ Fuel`, `☕ Break`, `🍽️ Lunch`, `🥞 Breakfast`, `📍 Regroup`, `📸 Photo`) or custom names shown right on the live map.
+- **Group Live Tracking**: Real-time rider location, speed, bearing, and leader status synced via Firebase Realtime Database.
+- **Instant Join & SOS Safety**: One-tap ride code sharing / deep linking and emergency SOS alert broadcast to all squad members.
+- **Seamless Authentication**: Instant sign-up and sign-in flow.
 
 ## Notes
 
-- The app uses MapLibre Native instead of Google Maps Compose.
-- The app uses the public OpenFreeMap vector style: `https://tiles.openfreemap.org/styles/liberty`.
-- Do not hardcode API keys or secrets in source files.
+- The app uses Mapbox Maps SDK v11 for rich vector map rendering, camera tilting, and symbol layers.
+- Do not hardcode secret tokens in public repositories; use `secrets.properties` for production builds.
 
 ## Launch checklist
 
