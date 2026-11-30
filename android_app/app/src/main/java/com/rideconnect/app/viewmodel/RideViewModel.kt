@@ -74,6 +74,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentWaypoints = MutableStateFlow<List<com.rideconnect.app.models.Waypoint>>(emptyList())
     val currentWaypoints = _currentWaypoints.asStateFlow()
 
+    private val _recentlyReachedWaypoint = MutableStateFlow<com.rideconnect.app.models.Waypoint?>(null)
+    val recentlyReachedWaypoint = _recentlyReachedWaypoint.asStateFlow()
+
     private val _rideDestination = MutableStateFlow("")
     val rideDestination = _rideDestination.asStateFlow()
 
@@ -431,6 +434,52 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                             _totalDistanceKm.value += (distanceMeters / 1000f)
                         }
                         lastLocation = location
+
+                        // Smart Waypoint Reached detection (within 80 meters)
+                        val currentList = _currentWaypoints.value
+                        if (currentList.isNotEmpty()) {
+                            var updated = false
+                            var justReachedWp: com.rideconnect.app.models.Waypoint? = null
+                            val results = FloatArray(1)
+                            val newList = currentList.map { wp ->
+                                if (!wp.isReached && wp.lat != 0.0 && wp.lng != 0.0) {
+                                    Location.distanceBetween(
+                                        location.latitude, location.longitude,
+                                        wp.lat, wp.lng, results
+                                    )
+                                    if (results[0] <= 80f) {
+                                        updated = true
+                                        val reached = wp.copy(isReached = true)
+                                        justReachedWp = reached
+                                        reached
+                                    } else wp
+                                } else wp
+                            }
+                            if (updated) {
+                                _currentWaypoints.value = newList
+                                justReachedWp?.let { reached ->
+                                    _recentlyReachedWaypoint.value = reached
+                                    com.rideconnect.app.utils.NotificationHelper.showNotification(
+                                        context,
+                                        "Stop Reached!",
+                                        "Arrived at ${reached.name.ifBlank { "Stop" }}"
+                                    )
+                                    viewModelScope.launch {
+                                        try {
+                                            repository.updateRideWaypoints(rideId, newList)
+                                        } catch (e: Exception) {
+                                            FirebaseCrashlytics.getInstance().recordException(e)
+                                        }
+                                    }
+                                    viewModelScope.launch {
+                                        delay(8000)
+                                        if (_recentlyReachedWaypoint.value?.id == reached.id) {
+                                            _recentlyReachedWaypoint.value = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -523,7 +572,12 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         
         _currentRideId.value = null
         _riders.value = emptyList()
+        _recentlyReachedWaypoint.value = null
         _rideActionState.value = RideActionState.Idle
+    }
+
+    fun dismissReachedWaypointBanner() {
+        _recentlyReachedWaypoint.value = null
     }
 
     fun triggerSos() {

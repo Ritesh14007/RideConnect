@@ -238,6 +238,42 @@ private fun createWaypointDotBitmap(sizePx: Int = 32): Bitmap {
     return bitmap
 }
 
+/** Reached Waypoint Pin (Neon Green circle with white border & dark checkmark) */
+private fun createReachedWaypointBitmap(sizePx: Int = 36): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val center = sizePx / 2f
+    val radius = sizePx * 0.42f
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#00E676")
+        style = Paint.Style.FILL
+    }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = sizePx * 0.10f
+    }
+    val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = sizePx * 0.12f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    canvas.drawCircle(center, center, radius, fillPaint)
+    canvas.drawCircle(center, center, radius, borderPaint)
+
+    val path = android.graphics.Path().apply {
+        moveTo(sizePx * 0.30f, sizePx * 0.52f)
+        lineTo(sizePx * 0.45f, sizePx * 0.66f)
+        lineTo(sizePx * 0.72f, sizePx * 0.36f)
+    }
+    canvas.drawPath(path, checkPaint)
+    return bitmap
+}
+
 /** Prominent Destination Pin (Red circle with white border & white center) */
 private fun createDestinationPinBitmap(sizePx: Int = 48): Bitmap {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -296,7 +332,7 @@ private suspend fun fetchRouteData(
     try {
         val coordsList = mutableListOf<LatLng>()
         coordsList.add(origin)
-        waypoints.forEach { coordsList.add(LatLng(it.lat, it.lng)) }
+        waypoints.filter { !it.isReached }.forEach { coordsList.add(LatLng(it.lat, it.lng)) }
         coordsList.add(LatLng(destLat, destLng))
 
         val coordsString = coordsList.joinToString(";") { "${it.longitude},${it.latitude}" }
@@ -432,6 +468,8 @@ private fun updateMapData(
     val waypointFeatures = waypoints.map { wp ->
         Feature.fromGeometry(Point.fromLngLat(wp.lng, wp.lat)).apply {
             addStringProperty("name", wp.name)
+            addStringProperty("displayName", if (wp.isReached) "✓ ${wp.name}" else wp.name)
+            addStringProperty("iconName", if (wp.isReached) "waypoint-reached-icon" else "waypoint-icon")
             addBooleanProperty("isReached", wp.isReached)
         }
     }
@@ -461,6 +499,8 @@ private fun setupMapStyle(context: Context, style: Style) {
     style.addImage("dest-icon", destBitmap)
     val waypointBitmap = createWaypointDotBitmap(32)
     style.addImage("waypoint-icon", waypointBitmap)
+    val reachedWaypointBitmap = createReachedWaypointBitmap(36)
+    style.addImage("waypoint-reached-icon", reachedWaypointBitmap)
 
     // 2. Add Route Source & LineLayers (Google Maps Navigation Blue styling)
     if (style.getSource("route-source") == null) {
@@ -522,10 +562,10 @@ private fun setupMapStyle(context: Context, style: Style) {
     if (style.getLayer("waypoints-layer") == null) {
         style.addLayer(
             symbolLayer("waypoints-layer", "waypoints-source") {
-                iconImage("waypoint-icon")
+                iconImage(get("iconName"))
                 iconAllowOverlap(true)
                 iconIgnorePlacement(true)
-                textField(get("name"))
+                textField(get("displayName"))
                 textSize(11.0)
                 textColor(android.graphics.Color.WHITE)
                 textHaloColor(android.graphics.Color.BLACK)
@@ -577,6 +617,7 @@ fun MapScreen(
     val trackingMode   by viewModel.trackingMode.collectAsState()
     val currentSpeedKmh by viewModel.currentSpeedKmh.collectAsState()
     val rideDurationMillis by viewModel.rideDurationMillis.collectAsState()
+    val recentlyReachedWaypoint by viewModel.recentlyReachedWaypoint.collectAsState()
     var showTrackingModeMenu by remember { mutableStateOf(false) }
     val context        = LocalContext.current
 
@@ -586,22 +627,25 @@ fun MapScreen(
     var routeDurationSeconds by remember { mutableStateOf(0.0) }
     var routeDistanceMeters by remember { mutableStateOf(0.0) }
     var lastRouteFetchLocation by remember { mutableStateOf<LatLng?>(null) }
+    var lastReachedCount by remember { mutableStateOf(0) }
 
     // Fetch route via fetchRouteData (Mapbox Directions API / OSRM)
     LaunchedEffect(currentLocation, destLat, destLng, waypoints) {
         val loc = currentLocation
         if (loc != null && destLat != 0.0 && destLng != 0.0) {
+            val reachedCount = waypoints.count { it.isReached }
             val distMoved = lastRouteFetchLocation?.let {
                 calculateDistance(it, loc) * 1000f
             } ?: 100f
 
-            if (routePoints.isEmpty() || distMoved > 50f) {
+            if (routePoints.isEmpty() || distMoved > 50f || reachedCount != lastReachedCount) {
                 val routeResult = fetchRouteData(loc, destLat, destLng, waypoints)
                 routePoints = routeResult.points
                 navigationSteps = routeResult.steps
                 routeDurationSeconds = routeResult.durationSeconds
                 routeDistanceMeters = routeResult.distanceMeters
                 lastRouteFetchLocation = loc
+                lastReachedCount = reachedCount
             }
         }
     }
@@ -778,6 +822,22 @@ fun MapScreen(
             ) {
                 currentStep?.let { step ->
                     NavigationTurnBanner(step = step)
+                }
+            }
+
+            // Smart Waypoint Reached Celebration Banner
+            AnimatedVisibility(
+                visible = recentlyReachedWaypoint != null,
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it }
+            ) {
+                recentlyReachedWaypoint?.let { reachedWp ->
+                    val nextStop = waypoints.firstOrNull { !it.isReached }
+                    WaypointReachedBanner(
+                        reachedWaypoint = reachedWp,
+                        nextStopName = nextStop?.name,
+                        onDismiss = { viewModel.dismissReachedWaypointBanner() }
+                    )
                 }
             }
 
@@ -1379,6 +1439,69 @@ private fun RiderCockpitHud(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Animated notification banner when a waypoint / stop is automatically reached */
+@Composable
+private fun WaypointReachedBanner(
+    reachedWaypoint: com.rideconnect.app.models.Waypoint,
+    nextStopName: String?,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0A2E1B)),
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, BrightNeonGreen),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(BrightNeonGreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Reached",
+                    tint = Color.Black,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "STOP REACHED: ${reachedWaypoint.name.ifBlank { "Waypoint" }}",
+                    color = BrightNeonGreen,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (nextStopName != null) "Next stop: $nextStopName" else "Routing to final destination",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color.LightGray, modifier = Modifier.size(16.dp))
             }
         }
     }

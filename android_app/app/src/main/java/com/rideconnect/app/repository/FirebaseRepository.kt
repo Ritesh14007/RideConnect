@@ -347,6 +347,10 @@ class FirebaseRepository {
         metaRef.addValueEventListener(listener)
         awaitClose { metaRef.removeEventListener(listener) }
     }
+
+    suspend fun updateRideWaypoints(rideId: String, waypoints: List<com.rideconnect.app.models.Waypoint>) {
+        database.child("rides").child(rideId).child("meta").child("waypoints").setValue(waypoints).await()
+    }
 }
 
 data class InviteResolutionResult(
