@@ -77,6 +77,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private val _recentlyReachedWaypoint = MutableStateFlow<com.rideconnect.app.models.Waypoint?>(null)
     val recentlyReachedWaypoint = _recentlyReachedWaypoint.asStateFlow()
 
+    private val _rideOwnerUid = MutableStateFlow<String?>(null)
+    val rideOwnerUid = _rideOwnerUid.asStateFlow()
+
     private val _rideDestination = MutableStateFlow("")
     val rideDestination = _rideDestination.asStateFlow()
 
@@ -549,6 +552,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 repository.observeRideMeta(rideId).collect { meta ->
                     meta?.let {
+                        _rideOwnerUid.value = it.ownerUid
                         _currentWaypoints.value = it.waypoints
                         _rideDestination.value = it.destination
                         _destLat.value = it.destLat
@@ -571,6 +575,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         timerJob?.cancel()
         
         _currentRideId.value = null
+        _rideOwnerUid.value = null
         _riders.value = emptyList()
         _recentlyReachedWaypoint.value = null
         _rideActionState.value = RideActionState.Idle

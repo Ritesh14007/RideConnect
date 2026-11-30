@@ -78,6 +78,7 @@ import com.rideconnect.app.ui.theme.*
 import com.rideconnect.app.viewmodel.FollowMode
 import com.rideconnect.app.viewmodel.RideViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
@@ -443,7 +444,8 @@ private fun updateMapData(
     destLng: Double,
     waypoints: List<com.rideconnect.app.models.Waypoint>,
     riders: List<Rider>,
-    myId: String
+    myId: String,
+    leaderUid: String?
 ) {
     // 1. Route (Safe handling with FeatureCollection fallback to avoid LineString crash)
     val routeSource = style.getSourceAs<GeoJsonSource>("route-source")
@@ -478,11 +480,29 @@ private fun updateMapData(
     // 4. Riders
     val ridersSource = style.getSourceAs<GeoJsonSource>("riders-source")
     val riderFeatures = riders.map { rider ->
+        val isMe = rider.id == myId
+        val isLeader = !leaderUid.isNullOrBlank() && rider.id == leaderUid
+        val displayName = rider.name.ifBlank { "Rider" }
+        val mapLabel = when {
+            rider.isSos -> "🚨 $displayName SOS"
+            isMe && isLeader -> "👑 YOU"
+            isMe -> "YOU"
+            isLeader -> "👑 $displayName"
+            else -> displayName
+        }
+        val labelColor = when {
+            rider.isSos -> "#FF5252"
+            isMe -> "#00E676"
+            isLeader -> "#FFC107"
+            else -> "#FFFFFF"
+        }
         Feature.fromGeometry(Point.fromLngLat(rider.lng, rider.lat)).apply {
-            addStringProperty("name", rider.name)
+            addStringProperty("name", displayName)
+            addStringProperty("label", mapLabel)
+            addStringProperty("labelColor", labelColor)
             addNumberProperty("bearing", rider.bearing.toDouble())
             addStringProperty("status", riderStatus(rider))
-            addBooleanProperty("isMe", rider.id == myId)
+            addBooleanProperty("isMe", isMe)
             addBooleanProperty("isSos", rider.isSos)
         }
     }
@@ -591,6 +611,14 @@ private fun setupMapStyle(context: Context, style: Style) {
                 iconRotationAlignment(IconRotationAlignment.MAP)
                 iconAllowOverlap(true)
                 iconIgnorePlacement(true)
+                textField(get("label"))
+                textSize(11.5)
+                textColor(get("labelColor"))
+                textHaloColor(android.graphics.Color.BLACK)
+                textHaloWidth(2.0)
+                textOffset(listOf(0.0, 2.1))
+                textAllowOverlap(true)
+                textIgnorePlacement(true)
             }
         )
     }
@@ -618,8 +646,10 @@ fun MapScreen(
     val currentSpeedKmh by viewModel.currentSpeedKmh.collectAsState()
     val rideDurationMillis by viewModel.rideDurationMillis.collectAsState()
     val recentlyReachedWaypoint by viewModel.recentlyReachedWaypoint.collectAsState()
+    val rideOwnerUid   by viewModel.rideOwnerUid.collectAsState()
     var showTrackingModeMenu by remember { mutableStateOf(false) }
     val context        = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     // Route polyline & navigation steps state
     var routePoints by remember { mutableStateOf<List<LatLng>>(emptyList()) }
@@ -657,11 +687,13 @@ fun MapScreen(
     }
 
     var isAutoFollowEnabled by remember { mutableStateOf(true) }
+    var focusedRiderId by remember { mutableStateOf<String?>(null) }
 
     val moveListener = remember {
         object : OnMoveListener {
             override fun onMoveBegin(detector: MoveGestureDetector) {
                 isAutoFollowEnabled = false
+                focusedRiderId = null
             }
             override fun onMove(detector: MoveGestureDetector): Boolean = false
             override fun onMoveEnd(detector: MoveGestureDetector) {}
@@ -672,6 +704,7 @@ fun MapScreen(
         object : OnScaleListener {
             override fun onScaleBegin(detector: StandardScaleGestureDetector) {
                 isAutoFollowEnabled = false
+                focusedRiderId = null
             }
             override fun onScale(detector: StandardScaleGestureDetector) {}
             override fun onScaleEnd(detector: StandardScaleGestureDetector) {}
@@ -704,24 +737,37 @@ fun MapScreen(
         val styleUri = if (isDayMode) Style.LIGHT else Style.DARK
         mapView.mapboxMap.loadStyle(styleUri) { style ->
             setupMapStyle(context, style)
-            updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId)
+            updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
         }
     }
 
-    // Update map data whenever routePoints, destLat, destLng, waypoints, or riders change
-    LaunchedEffect(routePoints, destLat, destLng, waypoints, riders) {
+    // Update map data whenever routePoints, destLat, destLng, waypoints, riders, or leader changes
+    LaunchedEffect(routePoints, destLat, destLng, waypoints, riders, rideOwnerUid) {
         mapView.mapboxMap.getStyle { style ->
             if (style != null) {
-                updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId)
+                updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
             }
         }
     }
 
     val currentRider = riders.firstOrNull { it.id == viewModel.riderId }
-    val leaderRider = riders.firstOrNull()
+    val leaderRider = riders.firstOrNull { it.id == rideOwnerUid } ?: riders.firstOrNull()
 
     // Handle camera animation with 3D tilted navigation perspective
-    LaunchedEffect(currentLocation, riders, followMode, isAutoFollowEnabled) {
+    LaunchedEffect(currentLocation, riders, followMode, isAutoFollowEnabled, focusedRiderId) {
+        val trackedTeammate = focusedRiderId?.let { id -> riders.firstOrNull { it.id == id } }
+        if (trackedTeammate != null) {
+            mapView.mapboxMap.setCamera(
+                CameraOptions.Builder()
+                    .center(Point.fromLngLat(trackedTeammate.lng, trackedTeammate.lat))
+                    .zoom(16.5)
+                    .pitch(52.0)
+                    .bearing(trackedTeammate.bearing.toDouble())
+                    .build()
+            )
+            return@LaunchedEffect
+        }
+
         if (!isAutoFollowEnabled) return@LaunchedEffect
 
         val targetLoc = when (followMode) {
@@ -745,6 +791,7 @@ fun MapScreen(
     }
 
     val onResumeTracking = {
+        focusedRiderId = null
         isAutoFollowEnabled = true
         val targetLoc = when (followMode) {
             FollowMode.FOLLOW_ME -> currentLocation
@@ -790,11 +837,37 @@ fun MapScreen(
                 inviteLabels = rideInviteLabels,
                 myLoc = currentLocation,
                 myId = viewModel.riderId,
+                leaderUid = rideOwnerUid,
+                focusedRiderId = focusedRiderId,
+                onSelectRider = { rider ->
+                    selectedRider = rider
+                    if (rider.id == viewModel.riderId) {
+                        onResumeTracking()
+                    } else {
+                        isAutoFollowEnabled = false
+                        focusedRiderId = rider.id
+                        mapView.camera.flyTo(
+                            CameraOptions.Builder()
+                                .center(Point.fromLngLat(rider.lng, rider.lat))
+                                .zoom(16.5)
+                                .pitch(52.0)
+                                .bearing(rider.bearing.toDouble())
+                                .build(),
+                            MapAnimationOptions.mapAnimationOptions {
+                                duration(900L)
+                            }
+                        )
+                        Toast.makeText(context, "Tracking ${rider.name.ifBlank { "Rider" }}", Toast.LENGTH_SHORT).show()
+                    }
+                    coroutineScope.launch {
+                        scaffoldState.bottomSheetState.partialExpand()
+                    }
+                },
                 onCall = { rider ->
                     selectedRider = rider
                     launchDialer(context, rider)
                 },
-                onMessage = { /* message */ }
+                onMessage = { _ -> currentRideId?.let(onNavigateToChat) }
             )
         }
     ) { paddingValues ->
@@ -1013,9 +1086,9 @@ fun MapScreen(
                 .padding(start = 16.dp, bottom = 18.dp)
         )
 
-        // ── FOCUS RIDER FLOATING BUTTON (Visible when user pans / zooms away) ──
+        // ── FOCUS RIDER FLOATING BUTTON (Visible when user pans away or inspects a teammate) ──
         AnimatedVisibility(
-            visible = !isAutoFollowEnabled,
+            visible = !isAutoFollowEnabled || focusedRiderId != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -1041,7 +1114,7 @@ fun MapScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "FOCUS RIDER",
+                    text = if (focusedRiderId != null) "BACK TO ME" else "FOCUS RIDER",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1143,6 +1216,9 @@ fun RiderStatusPanel(
     inviteLabels: Map<String, String>,
     myLoc: LatLng?,
     myId: String,
+    leaderUid: String?,
+    focusedRiderId: String?,
+    onSelectRider: (Rider) -> Unit,
     onCall: (Rider) -> Unit,
     onMessage: (Rider) -> Unit
 ) {
@@ -1156,26 +1232,58 @@ fun RiderStatusPanel(
                 .align(Alignment.CenterHorizontally)
         )
         Spacer(modifier = Modifier.height(20.dp))
-        Text("RIDER STATUS", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("RIDER STATUS", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Text("Tap rider to locate", color = Color.Gray, fontSize = 11.sp)
+        }
         Spacer(modifier = Modifier.height(16.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(riders) { rider ->
-                RiderRow(rider, myLoc, rider.id == myId, onCall, onMessage)
+                RiderRow(
+                    rider = rider,
+                    myLoc = myLoc,
+                    isMe = rider.id == myId,
+                    isLeader = !leaderUid.isNullOrBlank() && rider.id == leaderUid,
+                    isFocused = rider.id == focusedRiderId,
+                    onClick = { onSelectRider(rider) },
+                    onCall = onCall,
+                    onMessage = onMessage
+                )
             }
         }
     }
 }
 
 @Composable
-fun RiderRow(rider: Rider, myLoc: LatLng?, isMe: Boolean, onCall: (Rider) -> Unit, onMessage: (Rider) -> Unit) {
+fun RiderRow(
+    rider: Rider,
+    myLoc: LatLng?,
+    isMe: Boolean,
+    isLeader: Boolean,
+    isFocused: Boolean,
+    onClick: () -> Unit,
+    onCall: (Rider) -> Unit,
+    onMessage: (Rider) -> Unit
+) {
     val status = riderStatus(rider)
     val distance = calculateDistance(myLoc, LatLng(rider.lat, rider.lng))
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isMe) SurfaceContainer else SurfaceColor)
+            .background(
+                when {
+                    isFocused -> BrightNeonGreen.copy(alpha = 0.14f)
+                    isMe -> SurfaceContainer
+                    else -> SurfaceColor
+                }
+            )
+            .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1187,7 +1295,26 @@ fun RiderRow(rider: Rider, myLoc: LatLng?, isMe: Boolean, onCall: (Rider) -> Uni
         }
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(if (isMe) "YOU (${rider.name})" else rider.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isMe) "YOU (${rider.name})" else rider.name,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isLeader) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "👑 LEAD",
+                        color = WarningAmber,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier
+                            .background(WarningAmber.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(statusColor(status)))
                 Spacer(modifier = Modifier.width(6.dp))
