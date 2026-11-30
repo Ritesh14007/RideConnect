@@ -1,7 +1,6 @@
 package com.rideconnect.app.ui
 
-import com.rideconnect.app.ui.theme.*
-
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,10 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.rideconnect.app.BuildConfig
+import com.rideconnect.app.ui.theme.*
+import com.rideconnect.app.viewmodel.AuthState
 import com.rideconnect.app.viewmodel.AuthViewModel
 import com.rideconnect.app.viewmodel.ProfileViewModel
 
@@ -32,156 +37,217 @@ fun SettingsScreen(
     profileViewModel: ProfileViewModel,
     onLogout: () -> Unit,
     onBack: () -> Unit,
-    onNavigateToProfileInfo: () -> Unit
+    onNavigateToProfileInfo: () -> Unit,
+    onNavigateToHistory: () -> Unit = {},
+    onClearLocalHistory: () -> Unit = {},
+    onMapThemeChanged: (Boolean) -> Unit = {}
 ) {
     val profile by profileViewModel.userProfile.collectAsState()
-    val displayName = profile?.displayName ?: "Rider"
+    val authState by authViewModel.authState.collectAsState()
+    val displayName = profile?.displayName?.ifBlank { "Rider" } ?: "Rider"
     val category = profile?.category ?: "AMATEUR"
-    val email = profile?.email ?: "No email linked"
-    val autoPause = profile?.autoPauseEnabled ?: true
-    val groupMessages = profile?.groupMessagesEnabled ?: true
-    val sosAlerts = profile?.sosAlertsEnabled ?: true
-    val pushAlerts = profile?.pushAlertsEnabled ?: false
+    val email = profile?.email?.ifBlank { "No email linked" } ?: "No email linked"
     val isMetric = profile?.isMetric ?: true
+    val isDarkMap = profile?.mapStyleDarkMode != false
     val sharingLocation = profile?.sharingLocation ?: true
-    val visibilityStatus = profile?.visibilityStatus ?: "EVERYONE"
+    val profilePictureUrl = profile?.profilePictureUrl.orEmpty()
 
     var showDeleteHistoryDialog by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
+    LaunchedEffect(authState) {
+        when (val state = authState) {
+            is AuthState.PasswordResetEmailSent -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
+                authViewModel.resetState()
+            }
+            is AuthState.Error -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                authViewModel.resetState()
+            }
+            else -> Unit
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .padding(top = 16.dp),
+            .padding(top = 16.dp)
     ) {
         // TOP APP BAR
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = BrightNeonGreen, modifier = Modifier.clickable { onBack() })
-            Spacer(modifier = Modifier.width(16.dp))
+            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = BrightNeonGreen)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
             Text("Settings", color = BrightNeonGreen, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
 
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Spacer(modifier = Modifier.height(24.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // PROFILE BLOCK
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // CLEAN PROFILE SUMMARY CARD
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceContainerHigh)
+                    .border(1.dp, SurfaceStroke, RoundedCornerShape(16.dp))
+                    .clickable { onNavigateToProfileInfo() }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
-                    modifier = Modifier.weight(1.5f).clip(RoundedCornerShape(16.dp)).background(SurfaceContainerHigh).padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceRaised)) {
-                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(BrightNeonGreen).align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column {
-                            Text(displayName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("$category rider", color = Color.Gray, fontSize = 11.sp)
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp)).background(SuccessSurface),
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceRaised),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ElectricBolt, null, tint = BrightNeonGreen)
-                        Text("SYNCED", color = BrightNeonGreen, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    if (profilePictureUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = profilePictureUrl,
+                            contentDescription = "Profile Picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.DirectionsBike,
+                            contentDescription = null,
+                            tint = BrightNeonGreen,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
                 }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(displayName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(email, color = Color.Gray, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "$category RIDER",
+                        color = BrightNeonGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    )
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "Edit Profile", tint = Color.Gray)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(email, color = Color.Gray, fontSize = 12.sp)
-
-            Spacer(modifier = Modifier.height(32.dp))
-
+            Spacer(modifier = Modifier.height(28.dp))
+            SettingsSectionHeading("ACCOUNT")
             SettingsListItem(
                 icon = Icons.Default.Person,
                 title = "Profile Info",
-                trailing = { Text(displayName, color = Color.Gray, fontSize = 12.sp) },
-                onClick = {
-                    onNavigateToProfileInfo()
-                }
+                onClick = onNavigateToProfileInfo,
+                trailing = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray) }
             )
             SettingsListItem(
                 icon = Icons.Default.Lock,
-                title = "Password Reset",
-                trailing = { Text("Email login", color = Color.Gray, fontSize = 12.sp) },
+                title = "Reset Password",
                 onClick = {
                     if (email != "No email linked") {
                         authViewModel.sendPasswordReset(email)
+                    } else {
+                        Toast.makeText(context, "No email linked to this account", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                trailing = { Text("Send email", color = Color.Gray, fontSize = 12.sp) }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+            SettingsSectionHeading("PREFERENCES")
+            SettingsListItem(
+                icon = Icons.Default.SquareFoot,
+                title = "Distance Units",
+                trailing = {
+                    Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
+                        Box(
+                            modifier = Modifier
+                                .background(if (isMetric) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable { profileViewModel.toggleUnits(true) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("METRIC", color = if (isMetric) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(if (!isMetric) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable { profileViewModel.toggleUnits(false) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("IMP", color = if (!isMetric) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             )
             SettingsListItem(
-                icon = Icons.Default.Extension,
-                title = "Linked Apps",
-                trailing = { Text("Email only", color = Color.Gray, fontSize = 12.sp) }
+                icon = Icons.Default.Map,
+                title = "Map Theme",
+                trailing = {
+                    Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
+                        Box(
+                            modifier = Modifier
+                                .background(if (!isDarkMap) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    profileViewModel.toggleMapStyle(false)
+                                    onMapThemeChanged(false)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("LIGHT", color = if (!isDarkMap) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(if (isDarkMap) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    profileViewModel.toggleMapStyle(true)
+                                    onMapThemeChanged(true)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("DARK", color = if (isDarkMap) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
-            SettingsSectionHeading("RIDE PREFERENCES")
-            SettingsListItem(Icons.Default.PauseCircleFilled, "Auto-pause", trailing = {
-                Switch(checked = autoPause, onCheckedChange = { profileViewModel.toggleAutoPause(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
-            })
-            SettingsListItem(Icons.Default.SquareFoot, "Units", trailing = {
-                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
-                    Box(modifier = Modifier.background(if(isMetric) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleUnits(true) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("METRIC", color = if(isMetric) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(modifier = Modifier.background(if(!isMetric) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleUnits(false) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("IMP", color = if(!isMetric) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+            SettingsSectionHeading("PRIVACY & DATA")
+            SettingsListItem(
+                icon = Icons.Default.LocationOn,
+                title = "Live Location Sharing",
+                trailing = {
+                    Switch(
+                        checked = sharingLocation,
+                        onCheckedChange = { profileViewModel.toggleSharingLocation(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = BrightNeonGreen,
+                            uncheckedThumbColor = Color.LightGray
+                        )
+                    )
                 }
-            })
-            SettingsListItem(Icons.Default.Map, "Map Style", trailing = {
-                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
-                    val isDark = profile?.mapStyleDarkMode != false
-                    Box(modifier = Modifier.background(if(!isDark) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleMapStyle(false) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("LIGHT", color = if(!isDark) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(modifier = Modifier.background(if(isDark) BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.toggleMapStyle(true) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("DARK", color = if(isDark) Color.Black else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            })
-
-            Spacer(modifier = Modifier.height(24.dp))
-            SettingsSectionHeading("NOTIFICATIONS")
-            SettingsListItem(Icons.Default.Notifications, "Push Alerts", trailing = {
-                Switch(checked = pushAlerts, onCheckedChange = { profileViewModel.togglePushAlerts(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
-            })
-            SettingsListItem(Icons.Default.ChatBubble, "Group Messages", trailing = {
-                Switch(checked = groupMessages, onCheckedChange = { profileViewModel.toggleGroupMessages(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
-            })
-            SettingsListItem(Icons.Default.CellTower, "SOS Alerts", trailing = {
-                Switch(checked = sosAlerts, onCheckedChange = { profileViewModel.toggleSosAlerts(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
-            })
-
-            Spacer(modifier = Modifier.height(24.dp))
-            SettingsSectionHeading("PRIVACY & SECURITY")
-            SettingsListItem(Icons.Default.LocationOn, "Live Location Sharing", trailing = {
-                Switch(checked = sharingLocation, onCheckedChange = { profileViewModel.toggleSharingLocation(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrightNeonGreen, uncheckedThumbColor = Color.LightGray))
-            })
-            SettingsListItem(Icons.Default.Visibility, "Who Can See Me", trailing = {
-                Row(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SurfaceRaised)) {
-                    Box(modifier = Modifier.background(if(visibilityStatus == "EVERYONE") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("EVERYONE") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        Text("EVERYONE", color = if(visibilityStatus == "EVERYONE") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(modifier = Modifier.background(if(visibilityStatus == "RIDE_ONLY") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("RIDE_ONLY") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        Text("RIDE ONLY", color = if(visibilityStatus == "RIDE_ONLY") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(modifier = Modifier.background(if(visibilityStatus == "NONE") BrightNeonGreen else Color.Transparent, RoundedCornerShape(8.dp)).clickable { profileViewModel.updateVisibilityStatus("NONE") }.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        Text("NONE", color = if(visibilityStatus == "NONE") Color.Black else Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            })
+            )
+            SettingsListItem(
+                icon = Icons.Default.History,
+                title = "Ride History",
+                onClick = onNavigateToHistory,
+                trailing = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray) }
+            )
             SettingsListItem(
                 icon = Icons.Default.Delete,
                 title = "Clear Ride History",
@@ -200,8 +266,9 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 profileViewModel.deleteRideHistory()
+                                onClearLocalHistory()
                                 showDeleteHistoryDialog = false
-                                android.widget.Toast.makeText(context, "Ride history cleared successfully", android.widget.Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Ride history cleared", Toast.LENGTH_SHORT).show()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
                         ) {
@@ -225,7 +292,9 @@ fun SettingsScreen(
                     authViewModel.signOut()
                     onLogout()
                 },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SurfaceContainerHigh),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -233,7 +302,14 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Text("VERSION 4.2.0-KINETIC", color = Color.DarkGray, fontSize = 10.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            Text(
+                "VERSION ${BuildConfig.VERSION_NAME}",
+                color = Color.DarkGray,
+                fontSize = 10.sp,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(48.dp))
         }
     }
@@ -252,16 +328,17 @@ fun SettingsSectionHeading(title: String) {
 }
 
 @Composable
-fun SettingsListItem(icon: ImageVector, title: String, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+fun SettingsListItem(
+    icon: ImageVector,
+    title: String,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable {
-            if (onClick != null) {
-                onClick()
-            } else {
-                android.widget.Toast.makeText(context, "$title screen to be implemented", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }.padding(vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = Color.Gray, modifier = Modifier.size(20.dp))

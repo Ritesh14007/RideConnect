@@ -192,13 +192,17 @@ fun MainScreen(
                     authViewModel = authViewModel,
                     profileViewModel = profileViewModel,
                     onLogout = {
+                        rideViewModel.leaveRide()
                         rideViewModel.clearLocalHistory()
                         rootNavController.navigate("login") {
                             popUpTo(0) { inclusive = true }
                         }
                     },
                     onBack = { bottomNavController.popBackStack() },
-                    onNavigateToProfileInfo = { bottomNavController.navigate("main_profile_info") }
+                    onNavigateToProfileInfo = { bottomNavController.navigate("main_profile_info") },
+                    onNavigateToHistory = { bottomNavController.navigate(BottomNavItem.History.route) },
+                    onClearLocalHistory = { rideViewModel.clearLocalHistory() },
+                    onMapThemeChanged = { darkMode -> rideViewModel.setDayMode(!darkMode) }
                 )
             }
             composable("main_profile_info") {

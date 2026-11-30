@@ -141,9 +141,9 @@ fun ProfileScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                 ProfileSummaryRow("Email", profile?.email?.ifBlank { "Not provided" } ?: "Not provided")
-                ProfileSummaryRow("Auto-pause", if (profile?.autoPauseEnabled != false) "Enabled" else "Disabled")
                 ProfileSummaryRow("Units", if (isMetric) "Metric" else "Imperial")
-                ProfileSummaryRow("Group messages", if (profile?.groupMessagesEnabled != false) "Enabled" else "Disabled")
+                ProfileSummaryRow("Map Theme", if (profile?.mapStyleDarkMode != false) "Dark" else "Light")
+                ProfileSummaryRow("Location Sharing", if (profile?.sharingLocation != false) "Enabled" else "Paused")
             }
         }
 

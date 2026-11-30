@@ -149,6 +149,10 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         _isDayMode.value = !_isDayMode.value
     }
 
+    fun setDayMode(isDay: Boolean) {
+        _isDayMode.value = isDay
+    }
+
     private fun setupNetworkMonitoring() {
         val connectivityManager = getApplication<Application>().getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val networkRequest = android.net.NetworkRequest.Builder()
