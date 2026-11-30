@@ -1,6 +1,28 @@
 # RideConnect Android App
 
-RideConnect is a rider group tracker app for live ride coordination, location sharing, and group safety status.
+**RideConnect** is a real-time group ride tracker and navigation Android app built with **Kotlin**, **Jetpack Compose**, **Mapbox Maps SDK v11**, and **Firebase**. Designed for motorcycle and cycling squads to plan pit stops, stay synced on the road, and navigate safely together.
+
+## Key Features
+
+- **3D Mapbox v11 Live Navigation**: Tilted 3D cockpit camera perspective (`pitch: 52°`), heading-up orientation, free-pan/scale gesture detection, and an animated floating `"FOCUS RIDER"` / `"BACK TO ME"` re-centering button.
+- **Turn-by-Turn Navigation Banner**: Google-Maps-style top cockpit banner displaying the upcoming maneuver icon, countdown distance, and road instruction.
+- **Rider Cockpit HUD**: Live digital speedometer gauge (`KM/H`) with speed-reactive color rings, ETA + arrival clock, road distance remaining, and elapsed ride timer.
+- **Dual-Layer Route Display**: High-contrast Google-Maps-style navigation polyline (`#0D47A1` navy casing + `#2979FF` electric blue core).
+- **Multi-Stop Waypoints & Smart Arrival Detection**:
+  - Leaders can add multiple sequential stops with purpose tags (`⛽ Fuel`, `☕ Break`, `🍽️ Lunch`, `🥞 Breakfast`, `📍 Regroup`, `📸 Photo`) or custom names.
+  - Automatically detects arrival within 80 meters, switches the pin to a green checkmark (`✓`), notifies the squad via Firebase, shows a celebration banner, and auto-reroutes toward the next stop.
+- **Rider Map Labels & Tap-to-Locate**:
+  - Live labels under each bike (`YOU`, `👑 <Leader>`, `<Rider>`, or `🚨 SOS`).
+  - Tap any rider in the **Rider Status** sheet to smoothly fly the camera directly to them and follow their movement.
+- **Efficient Delta Sync & Safety**:
+  - Powered by Firebase Realtime Database `ChildEventListener` for low-bandwidth delta updates, foreground GPS tracking (`RideTrackingService`), group chat, deep-link ride joins, and one-tap **Emergency SOS** alerts.
+
+## Tech Stack
+
+- **Language & UI**: Kotlin, Jetpack Compose, Material 3, StateFlow & Coroutines
+- **Maps & Routing**: Mapbox Maps SDK v11, Mapbox Directions API (with OSRM fallback), Photon / Google Places search
+- **Backend & Persistence**: Firebase Authentication, Firebase Realtime Database (`ChildEventListener`), Room local database, Firebase Crashlytics
+- **Architecture**: MVVM + Foreground Location Service
 
 ## Project structure
 
@@ -18,7 +40,7 @@ RideConnect is a rider group tracker app for live ride coordination, location sh
    - Add your Mapbox secret downloads token (`sk...` with `DOWNLOADS:READ`) in `gradle.properties` / `secrets.properties`.
 4. Place search & routing:
    - Place search uses Photon / Google Places.
-   - Live turn-by-turn routing uses public OSRM server.
+   - Live turn-by-turn routing uses Mapbox Directions API with public OSRM server fallback.
 5. Sync Gradle files in Android Studio.
 
 ## Security checklist before launch
@@ -29,18 +51,9 @@ RideConnect is a rider group tracker app for live ride coordination, location sh
   - Rules template is in `android_app/firebase.database.rules.json`.
 - In Firebase Console, deploy the rules (or use Firebase CLI).
 
-## Key Features
-
-- **Mapbox v11 Live Navigation**: 3D tilted camera perspective (`pitch: 52°`), free pan/scale gestures, and an animated floating `"FOCUS RIDER"` re-centering button.
-- **Dual-Layer Route Display**: Google-Maps-style dual-layer navigation line with a navy blue casing (`#0D47A1`) and electric blue core (`#2979FF`).
-- **Multi-Stop Waypoints with Purpose Tags**: Ride leaders can add multiple sequential stops across navigation without overwriting, tagging each with purpose categories (`⛽ Fuel`, `☕ Break`, `🍽️ Lunch`, `🥞 Breakfast`, `📍 Regroup`, `📸 Photo`) or custom names shown right on the live map.
-- **Group Live Tracking**: Real-time rider location, speed, bearing, and leader status synced via Firebase Realtime Database.
-- **Instant Join & SOS Safety**: One-tap ride code sharing / deep linking and emergency SOS alert broadcast to all squad members.
-- **Seamless Authentication**: Instant sign-up and sign-in flow.
-
 ## Notes
 
-- The app uses Mapbox Maps SDK v11 for rich vector map rendering, camera tilting, and symbol layers.
+- The app uses Mapbox Maps SDK v11 for rich vector map rendering, 3D camera tilting, and dynamic symbol layers.
 - Do not hardcode secret tokens in public repositories; use `secrets.properties` for production builds.
 
 ## Launch checklist
@@ -97,4 +110,3 @@ Use at least 2 real Firebase accounts.
 - Prepare Play Store listing text and screenshots.
 - Document what ride/location data is stored and who can access it.
 - Decide whether background tracking is needed before launch; if yes, add the required service/permission flow before release.
-
