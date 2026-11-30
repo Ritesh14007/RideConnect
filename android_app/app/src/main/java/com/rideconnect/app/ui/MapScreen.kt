@@ -660,9 +660,9 @@ fun MapScreen(
     var lastReachedCount by remember { mutableStateOf(0) }
 
     // Fetch route via fetchRouteData (Mapbox Directions API / OSRM)
-    LaunchedEffect(currentLocation, destLat, destLng, waypoints) {
+    LaunchedEffect(currentRideId, currentLocation, destLat, destLng, waypoints) {
         val loc = currentLocation
-        if (loc != null && destLat != 0.0 && destLng != 0.0) {
+        if (!currentRideId.isNullOrBlank() && loc != null && destLat != 0.0 && destLng != 0.0) {
             val reachedCount = waypoints.count { it.isReached }
             val distMoved = lastRouteFetchLocation?.let {
                 calculateDistance(it, loc) * 1000f
@@ -677,6 +677,13 @@ fun MapScreen(
                 lastRouteFetchLocation = loc
                 lastReachedCount = reachedCount
             }
+        } else {
+            routePoints = emptyList()
+            navigationSteps = emptyList()
+            routeDurationSeconds = 0.0
+            routeDistanceMeters = 0.0
+            lastRouteFetchLocation = null
+            lastReachedCount = 0
         }
     }
 
@@ -737,15 +744,23 @@ fun MapScreen(
         val styleUri = if (isDayMode) Style.LIGHT else Style.DARK
         mapView.mapboxMap.loadStyle(styleUri) { style ->
             setupMapStyle(context, style)
-            updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
+            if (currentRideId.isNullOrBlank()) {
+                updateMapData(style, emptyList(), 0.0, 0.0, emptyList(), emptyList(), viewModel.riderId, null)
+            } else {
+                updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
+            }
         }
     }
 
-    // Update map data whenever routePoints, destLat, destLng, waypoints, riders, or leader changes
-    LaunchedEffect(routePoints, destLat, destLng, waypoints, riders, rideOwnerUid) {
+    // Update map data whenever ride state, routePoints, destLat, destLng, waypoints, riders, or leader changes
+    LaunchedEffect(currentRideId, routePoints, destLat, destLng, waypoints, riders, rideOwnerUid) {
         mapView.mapboxMap.getStyle { style ->
             if (style != null) {
-                updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
+                if (currentRideId.isNullOrBlank()) {
+                    updateMapData(style, emptyList(), 0.0, 0.0, emptyList(), emptyList(), viewModel.riderId, null)
+                } else {
+                    updateMapData(style, routePoints, destLat, destLng, waypoints, riders, viewModel.riderId, rideOwnerUid)
+                }
             }
         }
     }
@@ -754,8 +769,10 @@ fun MapScreen(
     val leaderRider = riders.firstOrNull { it.id == rideOwnerUid } ?: riders.firstOrNull()
 
     // Handle camera animation with 3D tilted navigation perspective
-    LaunchedEffect(currentLocation, riders, followMode, isAutoFollowEnabled, focusedRiderId) {
-        val trackedTeammate = focusedRiderId?.let { id -> riders.firstOrNull { it.id == id } }
+    LaunchedEffect(currentLocation, riders, followMode, isAutoFollowEnabled, focusedRiderId, currentRideId) {
+        val trackedTeammate = if (!currentRideId.isNullOrBlank()) {
+            focusedRiderId?.let { id -> riders.firstOrNull { it.id == id } }
+        } else null
         if (trackedTeammate != null) {
             mapView.mapboxMap.setCamera(
                 CameraOptions.Builder()
@@ -770,21 +787,24 @@ fun MapScreen(
 
         if (!isAutoFollowEnabled) return@LaunchedEffect
 
-        val targetLoc = when (followMode) {
-            FollowMode.FOLLOW_ME -> currentLocation
-            FollowMode.FOLLOW_LEADER -> leaderRider?.let { LatLng(it.lat, it.lng) }
+        val isRideActive = !currentRideId.isNullOrBlank()
+        val targetLoc = when {
+            !isRideActive -> currentLocation
+            followMode == FollowMode.FOLLOW_ME -> currentLocation
+            else -> leaderRider?.let { LatLng(it.lat, it.lng) }
         }
-        val targetBearing = when (followMode) {
-            FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
-            FollowMode.FOLLOW_LEADER -> leaderRider?.bearing?.toDouble() ?: 0.0
+        val targetBearing = when {
+            !isRideActive -> 0.0
+            followMode == FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
+            else -> leaderRider?.bearing?.toDouble() ?: 0.0
         }
         if (targetLoc != null) {
             mapView.mapboxMap.setCamera(
                 CameraOptions.Builder()
                     .center(Point.fromLngLat(targetLoc.longitude, targetLoc.latitude))
-                    .zoom(16.5)
-                    .pitch(52.0) // 3D navigation tilt looking forward from rear
-                    .bearing(targetBearing) // Heading up
+                    .zoom(if (isRideActive) 16.5 else 15.0)
+                    .pitch(if (isRideActive) 52.0 else 0.0) // 3D navigation tilt during active ride, flat north-up when idle
+                    .bearing(targetBearing) // Heading up during ride
                     .build()
             )
         }
@@ -793,20 +813,23 @@ fun MapScreen(
     val onResumeTracking = {
         focusedRiderId = null
         isAutoFollowEnabled = true
-        val targetLoc = when (followMode) {
-            FollowMode.FOLLOW_ME -> currentLocation
-            FollowMode.FOLLOW_LEADER -> leaderRider?.let { LatLng(it.lat, it.lng) }
+        val isRideActive = !currentRideId.isNullOrBlank()
+        val targetLoc = when {
+            !isRideActive -> currentLocation
+            followMode == FollowMode.FOLLOW_ME -> currentLocation
+            else -> leaderRider?.let { LatLng(it.lat, it.lng) }
         }
-        val targetBearing = when (followMode) {
-            FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
-            FollowMode.FOLLOW_LEADER -> leaderRider?.bearing?.toDouble() ?: 0.0
+        val targetBearing = when {
+            !isRideActive -> 0.0
+            followMode == FollowMode.FOLLOW_ME -> currentRider?.bearing?.toDouble() ?: 0.0
+            else -> leaderRider?.bearing?.toDouble() ?: 0.0
         }
         if (targetLoc != null) {
             mapView.camera.flyTo(
                 CameraOptions.Builder()
                     .center(Point.fromLngLat(targetLoc.longitude, targetLoc.latitude))
-                    .zoom(16.5)
-                    .pitch(52.0)
+                    .zoom(if (isRideActive) 16.5 else 15.0)
+                    .pitch(if (isRideActive) 52.0 else 0.0)
                     .bearing(targetBearing)
                     .build(),
                 MapAnimationOptions.mapAnimationOptions {
@@ -821,6 +844,37 @@ fun MapScreen(
     var showEndRideDialog by remember { mutableStateOf(false) }
     var showSosConfirmation by remember { mutableStateOf(false) }
     var selectedRider by remember { mutableStateOf<Rider?>(null) }
+
+    // Reset all local map state immediately whenever ride ends
+    LaunchedEffect(currentRideId) {
+        if (currentRideId.isNullOrBlank()) {
+            focusedRiderId = null
+            selectedRider = null
+            isAutoFollowEnabled = true
+            routePoints = emptyList()
+            navigationSteps = emptyList()
+            routeDurationSeconds = 0.0
+            routeDistanceMeters = 0.0
+            lastRouteFetchLocation = null
+            lastReachedCount = 0
+            mapView.mapboxMap.getStyle { style ->
+                updateMapData(style, emptyList(), 0.0, 0.0, emptyList(), emptyList(), viewModel.riderId, null)
+            }
+            currentLocation?.let { loc ->
+                mapView.camera.flyTo(
+                    CameraOptions.Builder()
+                        .center(Point.fromLngLat(loc.longitude, loc.latitude))
+                        .zoom(15.0)
+                        .pitch(0.0)
+                        .bearing(0.0)
+                        .build(),
+                    MapAnimationOptions.mapAnimationOptions {
+                        duration(800L)
+                    }
+                )
+            }
+        }
+    }
 
     val scaffoldState = rememberBottomSheetScaffoldState()
 
@@ -880,6 +934,7 @@ fun MapScreen(
         )
 
         // ── TOP SECTION (Turn Banner & Ride Info) ─────────────────────────
+        val isRideActive = !currentRideId.isNullOrBlank()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -887,7 +942,7 @@ fun MapScreen(
                 .align(Alignment.TopCenter)
         ) {
             // Live Turn-by-Turn Maneuver Banner (Google Maps style)
-            val currentStep = navigationSteps.firstOrNull()
+            val currentStep = if (isRideActive) navigationSteps.firstOrNull() else null
             AnimatedVisibility(
                 visible = currentStep != null,
                 enter = fadeIn() + slideInVertically { -it },
@@ -900,7 +955,7 @@ fun MapScreen(
 
             // Smart Waypoint Reached Celebration Banner
             AnimatedVisibility(
-                visible = recentlyReachedWaypoint != null,
+                visible = isRideActive && recentlyReachedWaypoint != null,
                 enter = fadeIn() + slideInVertically { -it },
                 exit = fadeOut() + slideOutVertically { -it }
             ) {
@@ -920,7 +975,10 @@ fun MapScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkBackground.copy(alpha = 0.86f)),
                 shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BrightNeonGreen.copy(alpha = 0.3f))
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (isRideActive) BrightNeonGreen.copy(alpha = 0.3f) else SurfaceStroke
+                )
             ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -929,9 +987,20 @@ fun MapScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(BrightNeonGreen))
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isRideActive) BrightNeonGreen else Color.Gray)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("ACTIVE", color = BrightNeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                        Text(
+                            if (isRideActive) "ACTIVE" else "NO ACTIVE RIDE",
+                            color = if (isRideActive) BrightNeonGreen else Color.Gray,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
+                        )
                         currentRideId?.let { rideId ->
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -951,39 +1020,58 @@ fun MapScreen(
                             )
                         }
                     }
-                    val distKm = distToDest
-                    Text(
-                        if (distKm != null) "%.1f KM".format(distKm) else "-- KM",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                    )
-                    Text(
-                        "KM REMAINING",
-                        color = BrightNeonGreen,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    )
+                    if (isRideActive) {
+                        val distKm = distToDest
+                        Text(
+                            if (distKm != null) "%.1f KM".format(distKm) else "-- KM",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                        )
+                        Text(
+                            "KM REMAINING",
+                            color = BrightNeonGreen,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "READY TO RIDE",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Start or join a ride from Home",
+                            color = Color.Gray,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
 
-                // END RIDE BUTTON
-                IconButton(
-                    onClick = { showEndRideDialog = true },
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .clip(CircleShape)
-                        .background(ErrorRed.copy(alpha = 0.12f))
-                ) {
-                    Icon(Icons.Default.Stop, contentDescription = "End Ride", tint = ErrorRed, modifier = Modifier.size(24.dp))
+                // END RIDE BUTTON (only visible when a ride is active)
+                if (isRideActive) {
+                    IconButton(
+                        onClick = { showEndRideDialog = true },
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .clip(CircleShape)
+                            .background(ErrorRed.copy(alpha = 0.12f))
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = "End Ride", tint = ErrorRed, modifier = Modifier.size(24.dp))
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.People, contentDescription = null, tint = BrightNeonGreen, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("$onlineCount/$totalCount Riders", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    if (isRideActive) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.People, contentDescription = null, tint = BrightNeonGreen, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("$onlineCount/$totalCount Riders", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { viewModel.toggleDayMode() }, modifier = Modifier.size(24.dp)) {
@@ -1060,7 +1148,14 @@ fun MapScreen(
                 }
             }
 
-            ActionButton(Icons.Default.Chat, BrightNeonGreen) { currentRideId?.let(onNavigateToChat) }
+            ActionButton(Icons.Default.Chat, BrightNeonGreen) {
+                val rideId = currentRideId
+                if (rideId != null) {
+                    onNavigateToChat(rideId)
+                } else {
+                    Toast.makeText(context, "Start or join a ride first", Toast.LENGTH_SHORT).show()
+                }
+            }
             ActionButton(Icons.Default.Call, NeonBlue) {
                 val riderToCall = selectedRider?.takeIf { it.id != viewModel.riderId }
                     ?: riders.firstOrNull { it.id != viewModel.riderId }
@@ -1070,7 +1165,13 @@ fun MapScreen(
                     else -> launchDialer(context, riderToCall)
                 }
             }
-            ActionButton(Icons.Default.Warning, ErrorRed) { showSosConfirmation = true }
+            ActionButton(Icons.Default.Warning, ErrorRed) {
+                if (currentRideId == null) {
+                    Toast.makeText(context, "Start or join a ride first", Toast.LENGTH_SHORT).show()
+                } else {
+                    showSosConfirmation = true
+                }
+            }
         }
 
         // ── RIDER COCKPIT HUD (Bottom Left: Live Speedometer + ETA + Ride Time) ──
@@ -1155,11 +1256,11 @@ fun MapScreen(
             AlertDialog(
                 onDismissRequest = { showEndRideDialog = false },
                 title = { Text("END RIDE?", color = Color.White, fontWeight = FontWeight.Black) },
-                text = { Text("Are you sure you want to end this ride? Tracking will stop for you.", color = Color.LightGray) },
+                text = { Text("Are you sure you want to end this ride? Your trip will be saved and tracking will stop.", color = Color.LightGray) },
                 confirmButton = {
                     Button(
                         onClick = {
-                            viewModel.leaveRide()
+                            viewModel.endRide()
                             showEndRideDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
@@ -1242,18 +1343,27 @@ fun RiderStatusPanel(
         }
         Spacer(modifier = Modifier.height(16.dp))
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(riders) { rider ->
-                RiderRow(
-                    rider = rider,
-                    myLoc = myLoc,
-                    isMe = rider.id == myId,
-                    isLeader = !leaderUid.isNullOrBlank() && rider.id == leaderUid,
-                    isFocused = rider.id == focusedRiderId,
-                    onClick = { onSelectRider(rider) },
-                    onCall = onCall,
-                    onMessage = onMessage
-                )
+        if (riders.isEmpty()) {
+            Text(
+                text = "No active ride — start or join a ride to see squad members",
+                color = Color.Gray,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(riders) { rider ->
+                    RiderRow(
+                        rider = rider,
+                        myLoc = myLoc,
+                        isMe = rider.id == myId,
+                        isLeader = !leaderUid.isNullOrBlank() && rider.id == leaderUid,
+                        isFocused = rider.id == focusedRiderId,
+                        onClick = { onSelectRider(rider) },
+                        onCall = onCall,
+                        onMessage = onMessage
+                    )
+                }
             }
         }
     }

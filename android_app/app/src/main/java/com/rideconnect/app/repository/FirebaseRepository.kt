@@ -310,6 +310,10 @@ class FirebaseRepository {
         riderRef.child("isSos").setValue(true).await()
     }
 
+    suspend fun removeRiderFromRide(rideId: String, riderId: String) {
+        database.child("rides").child(rideId).child("riders").child(riderId).removeValue().await()
+    }
+
     fun observeUserProfile(uid: String, email: String? = null): Flow<UserProfile?> = callbackFlow {
         val userRef = database.child("users").child(uid)
         

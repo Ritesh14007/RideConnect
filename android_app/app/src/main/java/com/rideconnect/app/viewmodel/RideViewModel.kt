@@ -270,16 +270,16 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun endRide() {
-        if (_currentRideId.value == null) return
-        val uid = auth.currentUser?.uid ?: return
-        
-        // Stop foreground service
-        val context = getApplication<Application>()
-        context.stopService(android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java))
+        val rideId = _currentRideId.value ?: return
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            clearActiveRideState(rideIdToLeave = rideId)
+            return
+        }
 
         val durationMin = ((System.currentTimeMillis() - rideStartTime) / 60000).toInt()
         val avgSpeed = if (durationMin > 0) (_totalDistanceKm.value / (durationMin / 60f)) else 0f
-        
+
         val record = com.rideconnect.app.models.RideRecord(
             name = "Ride at ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
             date = System.currentTimeMillis(),
@@ -287,10 +287,13 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             topSpeedKmh = topSpeed.toDouble(),
             avgSpeedKmh = avgSpeed.toDouble(),
             durationMinutes = durationMin,
-            destination = "",
+            destination = _rideDestination.value,
             waypoints = _currentWaypoints.value
         )
-        
+
+        // Reset active ride state immediately so the map & HUD clear without waiting for network
+        clearActiveRideState(rideIdToLeave = rideId)
+
         viewModelScope.launch {
             try {
                 // Save to local Room cache first for immediate offline feedback
@@ -300,13 +303,6 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 repository.saveRideRecord(uid, record)
             } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
-
-            // Cleanup active ride
-            _currentRideId.value = null
-            locationJob?.cancel()
-            ridersJob?.cancel()
-            invitesJob?.cancel()
-            _rideActionState.value = RideActionState.Idle
         }
     }
 
@@ -564,21 +560,68 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun leaveRide() {
+        val rideId = _currentRideId.value
+        clearActiveRideState(rideIdToLeave = rideId)
+    }
+
+    private fun clearActiveRideState(rideIdToLeave: String? = null) {
+        val uid = auth.currentUser?.uid
         // Stop foreground service
         val context = getApplication<Application>()
         context.stopService(android.content.Intent(context, com.rideconnect.app.service.RideTrackingService::class.java))
 
+        // Immediately clear service companion flows so restoreActiveRideIfRunning() cannot bounce back
+        com.rideconnect.app.service.RideTrackingService.isServiceRunning.value = false
+        com.rideconnect.app.service.RideTrackingService.activeRideId.value = null
+        com.rideconnect.app.service.RideTrackingService.currentLocation.value = null
+        com.rideconnect.app.service.RideTrackingService.currentSpeedKmh.value = 0f
+        com.rideconnect.app.service.RideTrackingService.distanceToDestinationKm.value = null
+        com.rideconnect.app.service.RideTrackingService.timeToDestMinutes.value = null
+        com.rideconnect.app.service.RideTrackingService.bearing.value = 0f
+
         locationJob?.cancel()
+        locationJob = null
         ridersJob?.cancel()
+        ridersJob = null
         invitesJob?.cancel()
+        invitesJob = null
         metaJob?.cancel()
+        metaJob = null
         timerJob?.cancel()
-        
+        timerJob = null
+
+        notifiedSosRiders.clear()
+        topSpeed = 0f
+        rideStartTime = 0L
+        lastLocation = null
+
         _currentRideId.value = null
         _rideOwnerUid.value = null
         _riders.value = emptyList()
+        _throttledRiders.value = emptyList()
+        _rideInvites.value = emptyList()
+        _rideInviteLabels.value = emptyMap()
+        _currentWaypoints.value = emptyList()
         _recentlyReachedWaypoint.value = null
+        _rideDestination.value = ""
+        _destLat.value = 0.0
+        _destLng.value = 0.0
+        _distanceToDestinationKm.value = null
+        _currentSpeedKmh.value = 0f
+        _totalDistanceKm.value = 0f
+        _rideDurationMillis.value = 0L
+        _timeToDestMinutes.value = null
+        _followMode.value = FollowMode.FOLLOW_ME
         _rideActionState.value = RideActionState.Idle
+
+        if (!rideIdToLeave.isNullOrBlank() && !uid.isNullOrBlank()) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    repository.removeRiderFromRide(rideIdToLeave, uid)
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     fun dismissReachedWaypointBanner() {
