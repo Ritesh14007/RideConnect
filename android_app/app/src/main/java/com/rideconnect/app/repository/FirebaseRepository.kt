@@ -1,6 +1,7 @@
 package com.rideconnect.app.repository
 
 import android.net.Uri
+import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
@@ -89,18 +90,38 @@ class FirebaseRepository {
 
     fun observeRiders(rideId: String): Flow<List<Rider>> = callbackFlow {
         val ridersRef = database.child("rides").child(rideId).child("riders")
-        
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val riders = snapshot.children.mapNotNull { it.toRider() }
-                trySend(riders)
+        val ridersMap = LinkedHashMap<String, Rider>()
+
+        val listener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                val rider = snapshot.toRider() ?: return
+                val key = snapshot.key ?: rider.id
+                ridersMap[key] = rider
+                trySend(ridersMap.values.toList())
             }
+
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
+                val rider = snapshot.toRider() ?: return
+                val key = snapshot.key ?: rider.id
+                ridersMap[key] = rider
+                trySend(ridersMap.values.toList())
+            }
+
+            override fun onChildRemoved(snapshot: DataSnapshot) {
+                val key = snapshot.key ?: return
+                if (ridersMap.remove(key) != null) {
+                    trySend(ridersMap.values.toList())
+                }
+            }
+
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+
             override fun onCancelled(error: DatabaseError) {
                 close(error.toException())
             }
         }
-        
-        ridersRef.addValueEventListener(listener)
+
+        ridersRef.addChildEventListener(listener)
         awaitClose { ridersRef.removeEventListener(listener) }
     }
 
