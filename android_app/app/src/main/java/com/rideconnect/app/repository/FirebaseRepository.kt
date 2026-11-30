@@ -22,7 +22,7 @@ import com.rideconnect.app.models.RideRecord
 import com.rideconnect.app.models.Waypoint
 
 class FirebaseRepository {
-    private val database = FirebaseDatabase.getInstance("https://rideconnect-90e39-default-rtdb.firebaseio.com/").reference
+    private val database = FirebaseDatabase.getInstance().reference
     private val storage = FirebaseStorage.getInstance().reference
 
     fun observeRideHistory(uid: String): Flow<List<RideRecord>> = callbackFlow {
@@ -190,17 +190,20 @@ class FirebaseRepository {
             "meta" to meta,
             "members/$ownerUid" to true
         )
-        invitedUids
+        val validInvitedUids = invitedUids
             .filter { it.isNotBlank() && it != ownerUid }
             .distinct()
-            .forEach { invitedUid ->
-                updates["invites/$invitedUid"] = true
-                // Also write to the invitee's personal index so they see it on Home screen
-                database.child("userInvites").child(invitedUid).child(rideId).setValue(
-                    mapOf("rideName" to rideName, "ownerUid" to ownerUid, "rideId" to rideId)
-                )
-            }
+        validInvitedUids.forEach { invitedUid ->
+            updates["invites/$invitedUid"] = true
+        }
+        // Write ride meta & members first so security rules verify ownerUid before creating userInvites
         rideRef.updateChildren(updates).await()
+
+        validInvitedUids.forEach { invitedUid ->
+            database.child("userInvites").child(invitedUid).child(rideId).setValue(
+                mapOf("rideName" to rideName, "ownerUid" to ownerUid, "rideId" to rideId)
+            ).await()
+        }
         return rideId
     }
 
@@ -253,7 +256,12 @@ class FirebaseRepository {
 
     suspend fun canJoinRide(rideId: String, uid: String): JoinRideCheck {
         val rideRef = database.child("rides").child(rideId)
-        val metaSnapshot = rideRef.child("meta").get().await()
+        val metaSnapshot = try {
+            rideRef.child("meta").get().await()
+        } catch (e: com.google.firebase.database.DatabaseException) {
+            // Private rides deny meta reads for non-invited users
+            return JoinRideCheck.NotInvited
+        }
         if (!metaSnapshot.exists()) {
             return JoinRideCheck.NotFound
         }
@@ -307,7 +315,23 @@ class FirebaseRepository {
 
     suspend fun triggerSos(rideId: String, riderId: String) {
         val riderRef = database.child("rides").child(rideId).child("riders").child(riderId)
-        riderRef.child("isSos").setValue(true).await()
+        val exists = riderRef.get().await().exists()
+        if (exists) {
+            riderRef.child("isSos").setValue(true).await()
+        } else {
+            val fallback = mapOf(
+                "id" to riderId,
+                "name" to "Rider",
+                "phoneNumber" to "",
+                "lat" to 0.0,
+                "lng" to 0.0,
+                "isSos" to true,
+                "speedKmh" to 0.0,
+                "bearing" to 0.0,
+                "lastUpdated" to System.currentTimeMillis()
+            )
+            riderRef.updateChildren(fallback).await()
+        }
     }
 
     suspend fun removeRiderFromRide(rideId: String, riderId: String) {

@@ -18,6 +18,11 @@ val googleMapsApiKey = secretsProperties.getProperty("GOOGLE_MAPS_API_KEY")
     ?: (project.findProperty("GOOGLE_MAPS_API_KEY") as String?)
     ?: "YOUR_GOOGLE_MAPS_API_KEY"
 
+val mapboxAccessToken = secretsProperties.getProperty("MAPBOX_ACCESS_TOKEN")
+    ?: (project.findProperty("MAPBOX_ACCESS_TOKEN") as String?)
+    ?: System.getenv("MAPBOX_ACCESS_TOKEN")
+    ?: ""
+
 val releaseStoreFile = keystoreProperties["storeFile"] as String? ?: ""
 val releaseStorePassword = keystoreProperties["storePassword"] as String? ?: ""
 val releaseKeyAlias = keystoreProperties["keyAlias"] as String? ?: ""
@@ -45,6 +50,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "google_maps_key", googleMapsApiKey)
+        buildConfigField("String", "MAPBOX_ACCESS_TOKEN", "\"${mapboxAccessToken.replace("\"", "\\\"")}\"")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -75,6 +81,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.3"

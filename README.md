@@ -21,7 +21,7 @@
 
 - **Language & UI**: Kotlin, Jetpack Compose, Material 3, StateFlow & Coroutines
 - **Maps & Routing**: Mapbox Maps SDK v11, Mapbox Directions API (with OSRM fallback), Photon / Google Places search
-- **Backend & Persistence**: Firebase Authentication, Firebase Realtime Database (`ChildEventListener`), Room local database, Firebase Crashlytics
+- **Backend & Persistence**: Firebase Authentication, Firebase Realtime Database (`ChildEventListener`), Firebase Storage, Room local database, Firebase Crashlytics
 - **Architecture**: MVVM + Foreground Location Service
 
 ## Project structure
@@ -35,9 +35,9 @@
 2. Configure Firebase for Android:
    - Add your package `com.rideconnect.app`.
    - Download `google-services.json` and place it at `android_app/app/google-services.json`.
-3. Configure Mapbox:
-   - Add your Mapbox public access token (`pk...`) in `RideConnectApplication.kt` (or `secrets.properties`).
-   - Add your Mapbox secret downloads token (`sk...` with `DOWNLOADS:READ`) in `gradle.properties` / `secrets.properties`.
+3. Configure Mapbox & API secrets:
+   - Copy `android_app/secrets.properties.example` to `android_app/secrets.properties` (gitignored).
+   - Set `MAPBOX_ACCESS_TOKEN` (your `pk...` public token) and `MAPBOX_DOWNLOADS_TOKEN` (your `sk...` secret downloads token with `DOWNLOADS:READ`) inside `android_app/secrets.properties`.
 4. Place search & routing:
    - Place search uses Photon / Google Places.
    - Live turn-by-turn routing uses Mapbox Directions API with public OSRM server fallback.
@@ -46,15 +46,16 @@
 ## Security checklist before launch
 
 - Ensure `.gitignore` keeps `google-services.json`, `secrets.properties`, and keystore files out of git.
-- If you later add a commercial routing or geocoding provider, keep server-side secrets outside the Android app.
-- Set strict Firebase Realtime Database rules:
-  - Rules template is in `android_app/firebase.database.rules.json`.
-- In Firebase Console, deploy the rules (or use Firebase CLI).
+- Never hardcode `sk.` or `pk.` Mapbox tokens in `gradle.properties`, `settings.gradle.kts`, or Kotlin source files.
+- Deploy strict Firebase Realtime Database & Storage rules:
+  - Realtime Database rules: `android_app/firebase.database.rules.json`
+  - Storage rules: `android_app/storage.rules`
+- In Firebase Console or via Firebase CLI (`firebase deploy --only database,storage`), deploy the rules.
 
 ## Notes
 
 - The app uses Mapbox Maps SDK v11 for rich vector map rendering, 3D camera tilting, and dynamic symbol layers.
-- Do not hardcode secret tokens in public repositories; use `secrets.properties` for production builds.
+- Do not hardcode secret tokens in public repositories; always keep them in `secrets.properties` or environment variables.
 
 ## Launch checklist
 
@@ -64,14 +65,16 @@
 
 ### 2. Firebase deployment
 
-- Deploy Realtime Database rules from `android_app/firebase.database.rules.json`.
-- Confirm the deployed rules include the secure ride structure:
-  - `rides/{rideId}/meta`
-  - `rides/{rideId}/members`
+- Deploy Realtime Database rules from `android_app/firebase.database.rules.json` and Storage rules from `android_app/storage.rules`.
+- Confirm the deployed RTDB rules include the complete secure ride structure:
+  - `rides/{rideId}/meta` (private rides restricted to owner/members/invitees; `waypoints` writable by members)
+  - `rides/{rideId}/members` (supports public ride self-join & private invite-only join)
   - `rides/{rideId}/invites`
   - `rides/{rideId}/riders`
+  - `rides/{rideId}/chat`
+  - `userInvites/{uid}/{rideId}`
   - `emailIndex`
-- Confirm users can only read/write their own profile data.
+- Confirm users can only read/write their own profile data (`users/{uid}`).
 
 ### 3. Multi-account app testing
 
@@ -80,8 +83,8 @@ Use at least 2 real Firebase accounts.
 - Account A logs in and starts a ride.
 - Account A invites Account B by email.
 - Account B logs in and joins using the ride id.
-- Confirm Account B can join only when invited.
-- Confirm a non-invited account is rejected.
+- Confirm Account B can join only when invited (for private rides) or with the ride id (for public rides).
+- Confirm a non-invited account is rejected from private rides.
 - Confirm both riders appear on the map.
 - Confirm pending invites show readable labels instead of raw UIDs.
 - Confirm SOS is disabled until a ride is active.

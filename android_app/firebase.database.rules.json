@@ -5,45 +5,72 @@
     "users": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid"
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "!newData.hasChild('uid') || newData.child('uid').val() === $uid",
+        "history": {
+          "$recordId": {
+            ".validate": "newData.hasChildren(['name', 'date', 'distanceKm'])"
+          }
+        }
       }
     },
     "emailIndex": {
       "$encodedEmail": {
         ".read": "auth != null",
-        ".write": "auth != null && newData.val() === auth.uid"
+        ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid)",
+        ".validate": "newData.isString()"
+      }
+    },
+    "userInvites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$rideId": {
+          ".write": "auth != null && (auth.uid === $uid || (newData.exists() && root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['rideId', 'rideName', 'ownerUid']) && newData.child('rideId').val() === $rideId && newData.child('rideName').isString() && newData.child('ownerUid').isString()"
+        }
       }
     },
     "rides": {
       "$rideId": {
         "meta": {
-          ".read": "auth != null",
-          ".write": "auth != null && (( !data.exists() && newData.child('ownerUid').val() === auth.uid ) || ( data.exists() && data.child('ownerUid').val() === auth.uid ))",
-          ".validate": "newData.hasChildren(['ownerUid','name','destination','createdAt','status'])"
+          ".read": "auth != null && (data.child('isPublic').val() !== false || data.child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true || root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true)",
+          ".write": "auth != null && ((!data.exists() && newData.child('ownerUid').val() === auth.uid) || (data.exists() && data.child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['ownerUid','name','destination','createdAt','status']) && newData.child('ownerUid').isString() && newData.child('name').isString() && newData.child('destination').isString() && newData.child('createdAt').isNumber() && newData.child('status').isString()",
+          "waypoints": {
+            ".write": "auth != null && (root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true)"
+          }
         },
         "members": {
+          ".read": "auth != null && (root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true)",
           "$uid": {
-            ".read": "auth != null && (auth.uid === $uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true || root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid)",
-            ".write": "auth != null && ((root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid) || (auth.uid === $uid && root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true))",
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && ((root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid) || (auth.uid === $uid && (root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true || (root.child('rides').child($rideId).child('meta').exists() && root.child('rides').child($rideId).child('meta').child('isPublic').val() !== false))))",
             ".validate": "newData.val() === true"
           }
         },
         "invites": {
+          ".read": "auth != null && (root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true)",
           "$uid": {
-            ".read": "auth != null && (auth.uid === $uid || root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true)",
+            ".read": "auth != null && auth.uid === $uid",
             ".write": "auth != null && root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid",
-            ".validate": "newData.val() === true || !newData.exists()"
+            ".validate": "newData.val() === true"
           }
         },
         "riders": {
+          ".read": "auth != null && root.child('rides').child($rideId).child('members').child(auth.uid).val() === true",
           "$uid": {
-            ".read": "auth != null && root.child('rides').child($rideId).child('members').child(auth.uid).val() === true",
             ".write": "auth != null && auth.uid === $uid && root.child('rides').child($rideId).child('members').child(auth.uid).val() === true",
-            ".validate": "newData.hasChildren(['id','name','lat','lng','isSos','speedKmh','lastUpdated'])"
+            ".validate": "newData.hasChildren(['id','name','lat','lng','isSos','speedKmh','lastUpdated']) && newData.child('id').val() === $uid && newData.child('name').isString() && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('isSos').isBoolean() && newData.child('speedKmh').isNumber() && newData.child('lastUpdated').isNumber()"
+          }
+        },
+        "chat": {
+          ".read": "auth != null && root.child('rides').child($rideId).child('members').child(auth.uid).val() === true",
+          "$msgId": {
+            ".write": "auth != null && root.child('rides').child($rideId).child('members').child(auth.uid).val() === true && newData.child('senderUid').val() === auth.uid",
+            ".validate": "newData.hasChildren(['senderUid','senderName','text','timestamp']) && newData.child('senderUid').isString() && newData.child('senderName').isString() && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 1000 && newData.child('timestamp').isNumber()"
           }
         }
       }
     }
   }
 }
-

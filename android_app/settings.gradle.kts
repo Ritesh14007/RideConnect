@@ -1,14 +1,17 @@
 import java.util.Properties
 import org.gradle.authentication.http.BasicAuthentication
 
-val gradleProperties = Properties().apply {
-    val propFile = file("gradle.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use(::load)
+val secretProperties = Properties().apply {
+    listOf("gradle.properties", "local.properties", "secrets.properties").forEach { fileName ->
+        val propFile = file(fileName)
+        if (propFile.exists()) {
+            propFile.inputStream().use(::load)
+        }
     }
 }
-val mapboxToken = gradleProperties.getProperty("MAPBOX_DOWNLOADS_TOKEN")
-    ?: "sk.eyJ1IjoiYmxhemVmdXJ5IiwiYSI6ImNtb3F4anB1ajBtMWkyenF0YXRseG9wN2YifQ.mMDzhdOwTD8JZJocpVZ4Bg"
+val mapboxToken = secretProperties.getProperty("MAPBOX_DOWNLOADS_TOKEN")
+    ?: System.getenv("MAPBOX_DOWNLOADS_TOKEN")
+    ?: ""
 
 pluginManagement {
     repositories {
