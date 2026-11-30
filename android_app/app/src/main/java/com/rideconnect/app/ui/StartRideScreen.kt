@@ -525,6 +525,27 @@ fun StartRideScreen(
                 }
             }
         } else {
+        if (rideActionState is RideActionState.Error) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ErrorSurface)
+                    .border(1.dp, ErrorRed, RoundedCornerShape(8.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = rideActionState.message,
+                    color = ErrorRed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
         // START BUTTON
         LocationPermissionGate(
             onPermissionGranted = {

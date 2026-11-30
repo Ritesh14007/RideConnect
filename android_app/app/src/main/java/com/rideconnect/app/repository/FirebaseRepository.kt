@@ -175,30 +175,44 @@ class FirebaseRepository {
     ): String {
         val rideId = java.util.UUID.randomUUID().toString().substring(0, 6).uppercase()
         val rideRef = database.child("rides").child(rideId)
-        val meta = RideMeta(
-            ownerUid = ownerUid,
-            name = rideName,
-            destination = destination,
-            destLat = destLat,
-            destLng = destLng,
-            createdAt = System.currentTimeMillis(),
-            status = "active",
-            waypoints = waypoints,
-            isPublic = isPublic
+        val waypointMaps = waypoints.map { wp ->
+            mapOf(
+                "id" to wp.id,
+                "name" to wp.name,
+                "address" to wp.address,
+                "lat" to wp.lat,
+                "lng" to wp.lng,
+                "isReached" to wp.isReached
+            )
+        }
+        val metaMap = mapOf(
+            "ownerUid" to ownerUid,
+            "name" to rideName,
+            "destination" to destination,
+            "destLat" to destLat,
+            "destLng" to destLng,
+            "createdAt" to System.currentTimeMillis(),
+            "status" to "active",
+            "waypoints" to waypointMaps,
+            "isPublic" to isPublic
         )
-        val updates = mutableMapOf<String, Any>(
-            "meta" to meta,
-            "members/$ownerUid" to true
-        )
+
+        // Step 1: Write meta first so security rules see ownerUid in root.child('rides/$rideId/meta')
+        rideRef.child("meta").setValue(metaMap).await()
+
+        // Step 2: Add owner to members and invited users to invites
         val validInvitedUids = invitedUids
             .filter { it.isNotBlank() && it != ownerUid }
             .distinct()
+        val updates = mutableMapOf<String, Any>(
+            "members/$ownerUid" to true
+        )
         validInvitedUids.forEach { invitedUid ->
             updates["invites/$invitedUid"] = true
         }
-        // Write ride meta & members first so security rules verify ownerUid before creating userInvites
         rideRef.updateChildren(updates).await()
 
+        // Step 3: Add pending invites to each invitee's personal inbox
         validInvitedUids.forEach { invitedUid ->
             database.child("userInvites").child(invitedUid).child(rideId).setValue(
                 mapOf("rideName" to rideName, "ownerUid" to ownerUid, "rideId" to rideId)
@@ -258,9 +272,14 @@ class FirebaseRepository {
         val rideRef = database.child("rides").child(rideId)
         val metaSnapshot = try {
             rideRef.child("meta").get().await()
-        } catch (e: com.google.firebase.database.DatabaseException) {
-            // Private rides deny meta reads for non-invited users
-            return JoinRideCheck.NotInvited
+        } catch (e: Exception) {
+            if (e is com.google.firebase.database.DatabaseException ||
+                e.message?.contains("Permission denied", ignoreCase = true) == true
+            ) {
+                // Private rides deny meta reads for non-invited users
+                return JoinRideCheck.NotInvited
+            }
+            throw e
         }
         if (!metaSnapshot.exists()) {
             return JoinRideCheck.NotFound
@@ -271,8 +290,10 @@ class FirebaseRepository {
             return JoinRideCheck.AlreadyMember
         }
 
-        // Check if ride is public - anyone can join public rides
-        val isPublic = metaSnapshot.child("isPublic").getValue(Boolean::class.java) != false
+        // Check if ride is public - anyone can join public rides (support both isPublic & legacy public key)
+        val isPublicValue = metaSnapshot.child("isPublic").getValue(Boolean::class.java)
+            ?: metaSnapshot.child("public").getValue(Boolean::class.java)
+        val isPublic = isPublicValue != false
         if (isPublic) {
             return JoinRideCheck.Invited // Allow anyone to join public rides
         }
@@ -398,7 +419,17 @@ class FirebaseRepository {
     }
 
     suspend fun updateRideWaypoints(rideId: String, waypoints: List<com.rideconnect.app.models.Waypoint>) {
-        database.child("rides").child(rideId).child("meta").child("waypoints").setValue(waypoints).await()
+        val waypointMaps = waypoints.map { wp ->
+            mapOf(
+                "id" to wp.id,
+                "name" to wp.name,
+                "address" to wp.address,
+                "lat" to wp.lat,
+                "lng" to wp.lng,
+                "isReached" to wp.isReached
+            )
+        }
+        database.child("rides").child(rideId).child("meta").child("waypoints").setValue(waypointMaps).await()
     }
 }
 
@@ -429,7 +460,9 @@ private fun DataSnapshot.toWaypoint(): Waypoint? {
     val address = child("address").getValue(String::class.java) ?: ""
     val lat = asDouble("lat")
     val lng = asDouble("lng")
-    val isReached = child("isReached").getValue(Boolean::class.java) ?: false
+    val isReached = child("isReached").getValue(Boolean::class.java)
+        ?: child("reached").getValue(Boolean::class.java)
+        ?: false
     return Waypoint(id, name, address, lat, lng, isReached)
 }
 
@@ -460,6 +493,7 @@ private fun DataSnapshot.toRideRecord(): RideRecord? {
 }
 
 private fun DataSnapshot.toRideMeta(): RideMeta? {
+    if (!exists()) return null
     val ownerUid = child("ownerUid").getValue(String::class.java) ?: ""
     val name = child("name").getValue(String::class.java) ?: ""
     val destination = child("destination").getValue(String::class.java) ?: ""
@@ -468,7 +502,9 @@ private fun DataSnapshot.toRideMeta(): RideMeta? {
     val createdAt = child("createdAt").getValue(Long::class.java) ?: 0L
     val status = child("status").getValue(String::class.java) ?: "active"
     val waypoints = child("waypoints").children.mapNotNull { it.toWaypoint() }
-    val isPublic = child("isPublic").getValue(Boolean::class.java) ?: true
+    val isPublic = child("isPublic").getValue(Boolean::class.java)
+        ?: child("public").getValue(Boolean::class.java)
+        ?: true
     return RideMeta(ownerUid, name, destination, destLat, destLng, createdAt, status, waypoints, isPublic)
 }
 

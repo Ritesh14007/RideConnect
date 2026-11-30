@@ -33,7 +33,7 @@
     "rides": {
       "$rideId": {
         "meta": {
-          ".read": "auth != null && (data.child('isPublic').val() !== false || data.child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true || root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true)",
+          ".read": "auth != null && (!data.exists() || ((!data.child('isPublic').exists() || data.child('isPublic').val() === true) && (!data.child('public').exists() || data.child('public').val() === true)) || data.child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true || root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true)",
           ".write": "auth != null && ((!data.exists() && newData.child('ownerUid').val() === auth.uid) || (data.exists() && data.child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid))",
           ".validate": "newData.hasChildren(['ownerUid','name','destination','createdAt','status']) && newData.child('ownerUid').isString() && newData.child('name').isString() && newData.child('destination').isString() && newData.child('createdAt').isNumber() && newData.child('status').isString()",
           "waypoints": {
@@ -44,7 +44,7 @@
           ".read": "auth != null && (root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid || root.child('rides').child($rideId).child('members').child(auth.uid).val() === true)",
           "$uid": {
             ".read": "auth != null && auth.uid === $uid",
-            ".write": "auth != null && ((root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid) || (auth.uid === $uid && (root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true || (root.child('rides').child($rideId).child('meta').exists() && root.child('rides').child($rideId).child('meta').child('isPublic').val() !== false))))",
+            ".write": "auth != null && ((root.child('rides').child($rideId).child('meta').child('ownerUid').val() === auth.uid) || (auth.uid === $uid && (root.child('rides').child($rideId).child('invites').child(auth.uid).val() === true || (root.child('rides').child($rideId).child('meta').exists() && (!root.child('rides').child($rideId).child('meta').child('isPublic').exists() || root.child('rides').child($rideId).child('meta').child('isPublic').val() === true) && (!root.child('rides').child($rideId).child('meta').child('public').exists() || root.child('rides').child($rideId).child('meta').child('public').val() === true)))))",
             ".validate": "newData.val() === true"
           }
         },
