@@ -281,7 +281,9 @@ data class NavigationStep(
 
 data class RouteResult(
     val points: List<LatLng> = emptyList(),
-    val steps: List<NavigationStep> = emptyList()
+    val steps: List<NavigationStep> = emptyList(),
+    val durationSeconds: Double = 0.0,
+    val distanceMeters: Double = 0.0
 )
 
 /** Fetch turn-by-turn routing coordinates & steps via Mapbox Directions API with OSRM fallback */
@@ -359,8 +361,15 @@ private suspend fun fetchRouteData(
                             }
                         }
 
+                        val durationSec = route.optDouble("duration", 0.0)
+                        val distanceM = route.optDouble("distance", 0.0)
                         if (points.size >= 2) {
-                            return@withContext RouteResult(points = points, steps = steps)
+                            return@withContext RouteResult(
+                                points = points,
+                                steps = steps,
+                                durationSeconds = durationSec,
+                                distanceMeters = distanceM
+                            )
                         }
                     }
                 }
@@ -566,12 +575,16 @@ fun MapScreen(
     val destLng        by viewModel.destLng.collectAsState()
     val distToDest     by viewModel.distanceToDestinationKm.collectAsState()
     val trackingMode   by viewModel.trackingMode.collectAsState()
+    val currentSpeedKmh by viewModel.currentSpeedKmh.collectAsState()
+    val rideDurationMillis by viewModel.rideDurationMillis.collectAsState()
     var showTrackingModeMenu by remember { mutableStateOf(false) }
     val context        = LocalContext.current
 
     // Route polyline & navigation steps state
     var routePoints by remember { mutableStateOf<List<LatLng>>(emptyList()) }
     var navigationSteps by remember { mutableStateOf<List<NavigationStep>>(emptyList()) }
+    var routeDurationSeconds by remember { mutableStateOf(0.0) }
+    var routeDistanceMeters by remember { mutableStateOf(0.0) }
     var lastRouteFetchLocation by remember { mutableStateOf<LatLng?>(null) }
 
     // Fetch route via fetchRouteData (Mapbox Directions API / OSRM)
@@ -586,6 +599,8 @@ fun MapScreen(
                 val routeResult = fetchRouteData(loc, destLat, destLng, waypoints)
                 routePoints = routeResult.points
                 navigationSteps = routeResult.steps
+                routeDurationSeconds = routeResult.durationSeconds
+                routeDistanceMeters = routeResult.distanceMeters
                 lastRouteFetchLocation = loc
             }
         }
@@ -925,14 +940,27 @@ fun MapScreen(
             ActionButton(Icons.Default.Warning, ErrorRed) { showSosConfirmation = true }
         }
 
+        // ── RIDER COCKPIT HUD (Bottom Left: Live Speedometer + ETA + Ride Time) ──
+        RiderCockpitHud(
+            speedKmh = currentSpeedKmh,
+            routeDurationSeconds = routeDurationSeconds,
+            routeDistanceMeters = routeDistanceMeters,
+            fallbackDistanceKm = distToDest,
+            rideDurationMillis = rideDurationMillis,
+            isRideActive = currentRideId != null,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = 18.dp)
+        )
+
         // ── FOCUS RIDER FLOATING BUTTON (Visible when user pans / zooms away) ──
         AnimatedVisibility(
             visible = !isAutoFollowEnabled,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 20.dp, bottom = 20.dp)
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 20.dp)
         ) {
             Button(
                 onClick = onResumeTracking,
@@ -1200,6 +1228,157 @@ private fun NavigationTurnBanner(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
+            }
+        }
+    }
+}
+
+/** Handlebar Cockpit HUD showing Live Speedometer, ETA & Trip Stats */
+@Composable
+private fun RiderCockpitHud(
+    speedKmh: Float,
+    routeDurationSeconds: Double,
+    routeDistanceMeters: Double,
+    fallbackDistanceKm: Float?,
+    rideDurationMillis: Long,
+    isRideActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val speedInt = speedKmh.toInt().coerceAtLeast(0)
+    val speedColor = when {
+        speedInt >= 110 -> ErrorRed
+        speedInt >= 80 -> WarningAmber
+        else -> BrightNeonGreen
+    }
+
+    val etaText = remember(routeDurationSeconds) {
+        if (routeDurationSeconds > 0) {
+            val totalMins = (routeDurationSeconds / 60).toInt().coerceAtLeast(1)
+            val hrs = totalMins / 60
+            val mins = totalMins % 60
+            if (hrs > 0) "${hrs}h ${mins}m" else "$mins min"
+        } else {
+            "-- min"
+        }
+    }
+
+    val arrivalClockText = remember(routeDurationSeconds) {
+        if (routeDurationSeconds > 0) {
+            val arrivalMillis = System.currentTimeMillis() + (routeDurationSeconds * 1000).toLong()
+            val fmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+            fmt.format(java.util.Date(arrivalMillis))
+        } else {
+            null
+        }
+    }
+
+    val distanceText = when {
+        routeDistanceMeters > 0 -> "%.1f km".format(routeDistanceMeters / 1000.0)
+        fallbackDistanceKm != null -> "%.1f km".format(fallbackDistanceKm)
+        else -> "-- km"
+    }
+
+    val elapsedText = remember(rideDurationMillis) {
+        val totalSecs = (rideDurationMillis / 1000).coerceAtLeast(0)
+        val hrs = totalSecs / 3600
+        val mins = (totalSecs % 3600) / 60
+        val secs = totalSecs % 60
+        if (hrs > 0) String.format(java.util.Locale.getDefault(), "%d:%02d:%02d", hrs, mins, secs)
+        else String.format(java.util.Locale.getDefault(), "%02d:%02d", mins, secs)
+    }
+
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = DarkBackground.copy(alpha = 0.92f)),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.2.dp, speedColor.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Speedometer Gauge Circle
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(speedColor.copy(alpha = 0.14f))
+                    .drawBehind {
+                        drawCircle(
+                            color = speedColor,
+                            style = Stroke(width = 3.dp.toPx())
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$speedInt",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        text = "KM/H",
+                        color = speedColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+            }
+
+            if (isRideActive || routeDurationSeconds > 0) {
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // ETA & Arrival Clock
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = etaText,
+                            color = BrightNeonGreen,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                        )
+                        if (arrivalClockText != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "($arrivalClockText)",
+                                color = Color.LightGray,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    // Route Distance & Elapsed Time
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = distanceText,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isRideActive) {
+                            Text(
+                                text = "  •  ",
+                                color = Color.Gray,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = elapsedText,
+                                color = NeonBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
             }
         }
     }
