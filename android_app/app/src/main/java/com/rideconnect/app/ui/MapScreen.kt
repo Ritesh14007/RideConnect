@@ -271,13 +271,26 @@ private fun createDestinationPinBitmap(sizePx: Int = 48): Bitmap {
     return bitmap
 }
 
-/** Fetch turn-by-turn routing coordinates via Mapbox Directions API with OSRM fallback */
+data class NavigationStep(
+    val instruction: String,
+    val streetName: String,
+    val distanceMeters: Double,
+    val maneuverType: String = "straight",
+    val maneuverModifier: String = ""
+)
+
+data class RouteResult(
+    val points: List<LatLng> = emptyList(),
+    val steps: List<NavigationStep> = emptyList()
+)
+
+/** Fetch turn-by-turn routing coordinates & steps via Mapbox Directions API with OSRM fallback */
 private suspend fun fetchRouteData(
     origin: LatLng,
     destLat: Double,
     destLng: Double,
     waypoints: List<com.rideconnect.app.models.Waypoint>
-): List<LatLng> = withContext(Dispatchers.IO) {
+): RouteResult = withContext(Dispatchers.IO) {
     try {
         val coordsList = mutableListOf<LatLng>()
         coordsList.add(origin)
@@ -289,7 +302,7 @@ private suspend fun fetchRouteData(
 
         val urlsToTry = buildList {
             if (token.startsWith("pk.")) {
-                add("https://api.mapbox.com/directions/v5/mapbox/driving/$coordsString?geometries=geojson&overview=full&access_token=$token")
+                add("https://api.mapbox.com/directions/v5/mapbox/driving/$coordsString?geometries=geojson&overview=full&steps=true&access_token=$token")
             }
             add("https://router.project-osrm.org/route/v1/driving/$coordsString?overview=full&geometries=geojson&steps=true")
         }
@@ -314,8 +327,40 @@ private suspend fun fetchRouteData(
                             val pt = coordinates.getJSONArray(i)
                             points.add(LatLng(pt.getDouble(1), pt.getDouble(0)))
                         }
+
+                        // Parse steps for turn-by-turn navigation banner
+                        val steps = mutableListOf<NavigationStep>()
+                        val legs = route.optJSONArray("legs")
+                        if (legs != null) {
+                            for (l in 0 until legs.length()) {
+                                val leg = legs.getJSONObject(l)
+                                val legSteps = leg.optJSONArray("steps") ?: continue
+                                for (s in 0 until legSteps.length()) {
+                                    val stepObj = legSteps.getJSONObject(s)
+                                    val name = stepObj.optString("name", "")
+                                    val distance = stepObj.optDouble("distance", 0.0)
+                                    val maneuver = stepObj.optJSONObject("maneuver")
+                                    val type = maneuver?.optString("type", "straight") ?: "straight"
+                                    val modifier = maneuver?.optString("modifier", "") ?: ""
+                                    val instruction = maneuver?.optString("instruction", "")
+                                        .takeIf { !it.isNullOrBlank() }
+                                        ?: buildDefaultInstruction(type, modifier, name)
+
+                                    steps.add(
+                                        NavigationStep(
+                                            instruction = instruction,
+                                            streetName = name,
+                                            distanceMeters = distance,
+                                            maneuverType = type,
+                                            maneuverModifier = modifier
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
                         if (points.size >= 2) {
-                            return@withContext points
+                            return@withContext RouteResult(points = points, steps = steps)
                         }
                     }
                 }
@@ -323,11 +368,27 @@ private suspend fun fetchRouteData(
                 android.util.Log.w("MapScreen", "Failed route attempt: $urlString", e)
             }
         }
-        emptyList()
+        RouteResult()
     } catch (e: Exception) {
         android.util.Log.e("MapScreen", "Error in fetchRouteData", e)
-        emptyList()
+        RouteResult()
     }
+}
+
+private fun buildDefaultInstruction(type: String, modifier: String, streetName: String): String {
+    val action = when {
+        modifier.contains("slight left", true) -> "Bear left"
+        modifier.contains("slight right", true) -> "Bear right"
+        modifier.contains("sharp left", true) -> "Sharp left"
+        modifier.contains("sharp right", true) -> "Sharp right"
+        modifier.contains("left", true) -> "Turn left"
+        modifier.contains("right", true) -> "Turn right"
+        modifier.contains("uturn", true) -> "Make a U-turn"
+        type.contains("roundabout", true) -> "Enter roundabout"
+        type.contains("arrive", true) -> "Arrive at destination"
+        else -> "Head straight"
+    }
+    return if (streetName.isNotBlank()) "$action onto $streetName" else action
 }
 
 private fun updateMapData(
@@ -508,11 +569,12 @@ fun MapScreen(
     var showTrackingModeMenu by remember { mutableStateOf(false) }
     val context        = LocalContext.current
 
-    // Route polyline state
+    // Route polyline & navigation steps state
     var routePoints by remember { mutableStateOf<List<LatLng>>(emptyList()) }
+    var navigationSteps by remember { mutableStateOf<List<NavigationStep>>(emptyList()) }
     var lastRouteFetchLocation by remember { mutableStateOf<LatLng?>(null) }
 
-    // Fetch route via OSRM fetchRouteData
+    // Fetch route via fetchRouteData (Mapbox Directions API / OSRM)
     LaunchedEffect(currentLocation, destLat, destLng, waypoints) {
         val loc = currentLocation
         if (loc != null && destLat != 0.0 && destLng != 0.0) {
@@ -521,7 +583,9 @@ fun MapScreen(
             } ?: 100f
 
             if (routePoints.isEmpty() || distMoved > 50f) {
-                routePoints = fetchRouteData(loc, destLat, destLng, waypoints)
+                val routeResult = fetchRouteData(loc, destLat, destLng, waypoints)
+                routePoints = routeResult.points
+                navigationSteps = routeResult.steps
                 lastRouteFetchLocation = loc
             }
         }
@@ -683,16 +747,33 @@ fun MapScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // ── TOP BAR (Ride Info) ──────────────────────────────────────────
-        Card(
+        // ── TOP SECTION (Turn Banner & Ride Info) ─────────────────────────
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkBackground.copy(alpha = 0.86f)),
-            shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BrightNeonGreen.copy(alpha = 0.3f))
+                .align(Alignment.TopCenter)
         ) {
+            // Live Turn-by-Turn Maneuver Banner (Google Maps style)
+            val currentStep = navigationSteps.firstOrNull()
+            AnimatedVisibility(
+                visible = currentStep != null,
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it }
+            ) {
+                currentStep?.let { step ->
+                    NavigationTurnBanner(step = step)
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkBackground.copy(alpha = 0.86f)),
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, BrightNeonGreen.copy(alpha = 0.3f))
+            ) {
             Row(
                 modifier = Modifier.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -776,6 +857,7 @@ fun MapScreen(
                         Icon(Icons.Default.GpsFixed, contentDescription = null, tint = NeonBlue, modifier = Modifier.size(14.dp))
                     }
                 }
+            }
             }
         }
 
@@ -1040,3 +1122,86 @@ fun RiderRow(rider: Rider, myLoc: LatLng?, isMe: Boolean, onCall: (Rider) -> Uni
         }
     }
 }
+
+/** Google Maps style next-turn navigation banner */
+@Composable
+private fun NavigationTurnBanner(
+    step: NavigationStep,
+    modifier: Modifier = Modifier
+) {
+    val maneuverIcon = when {
+        step.maneuverModifier.contains("slight left", true) -> Icons.Default.TurnSlightLeft
+        step.maneuverModifier.contains("slight right", true) -> Icons.Default.TurnSlightRight
+        step.maneuverModifier.contains("sharp left", true) -> Icons.Default.TurnSharpLeft
+        step.maneuverModifier.contains("sharp right", true) -> Icons.Default.TurnSharpRight
+        step.maneuverModifier.contains("left", true) -> Icons.Default.TurnLeft
+        step.maneuverModifier.contains("right", true) -> Icons.Default.TurnRight
+        step.maneuverModifier.contains("uturn", true) -> Icons.Default.RotateLeft
+        step.maneuverType.contains("roundabout", true) -> Icons.Default.Refresh
+        step.maneuverType.contains("arrive", true) -> Icons.Default.Flag
+        else -> Icons.Default.Straight
+    }
+
+    val distDisplay = when {
+        step.distanceMeters >= 1000 -> "%.1f km".format(step.distanceMeters / 1000)
+        step.distanceMeters > 0 -> "${(step.distanceMeters / 10).toInt() * 10} m"
+        else -> "NOW"
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F1E16)), // Deep high-contrast cockpit green-black
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, BrightNeonGreen.copy(alpha = 0.8f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Maneuver Icon badge
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(BrightNeonGreen.copy(alpha = 0.2f))
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = maneuverIcon,
+                    contentDescription = null,
+                    tint = BrightNeonGreen,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            // Distance & Next Action Text
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = distDisplay,
+                    color = BrightNeonGreen,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    letterSpacing = (-0.5).sp
+                )
+                Text(
+                    text = step.instruction.ifBlank { "Continue on current road" },
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
